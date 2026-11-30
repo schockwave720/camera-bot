@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' https: data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin">
+<meta name="theme-color" content="#111318">
+<title>카메라 봇</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>📷 카메라 봇</h1>
+  <div class="hdr-btns">
+    <span id="cost" class="chip" title="오늘 예상 비용">$0.00</span>
+    <button id="btnHistory" class="icon" aria-label="기록">🕘</button>
+    <button id="btnSettings" class="icon" aria-label="설정">⚙️</button>
+  </div>
+</header>
+
+<main>
+  <section id="pick" class="card">
+    <div class="pick-row">
+      <button id="btnLive" class="big">📸 카메라</button>
+      <label class="big file">🖼️ 갤러리<input id="fileGallery" type="file" accept="image/*" hidden></label>
+      <label class="big file small">📷 기본카메라<input id="fileCamera" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+    <img id="srcPreview" alt="" hidden>
+  </section>
+
+  <section class="card">
+    <div id="styles" class="styles"></div>
+    <div class="prompt-row">
+      <textarea id="instr" rows="2" placeholder="원하는 변환을 말하거나 적어 주세요 (예: 모네 그림처럼, 웹툰 주인공으로)"></textarea>
+      <button id="btnMic" class="icon mic" aria-label="음성 입력">🎤</button>
+    </div>
+    <div class="model-row">
+      <select id="model" aria-label="모델"></select>
+      <button id="btnRefresh" class="icon" aria-label="모델 목록 새로고침">🔄</button>
+    </div>
+    <button id="btnGo" class="go" disabled>✨ 변환하기</button>
+    <div id="status" class="status" role="status"></div>
+  </section>
+
+  <section id="result" class="card" hidden>
+    <div class="compare" id="compare">
+      <img id="imgAfter" alt="결과">
+      <div class="after-wrap" id="beforeWrap"><img id="imgBefore" alt="원본"></div>
+      <span class="tag l">원본</span><span class="tag r">결과</span>
+      <input id="slider" type="range" min="0" max="100" value="0" aria-label="전후 비교">
+    </div>
+    <div class="row">
+      <button id="btnShare">📤 공유</button>
+      <button id="btnSave">💾 저장</button>
+      <button id="btnAgain">🔁 이 결과로 더</button>
+    </div>
+    <div id="resMeta" class="meta"></div>
+  </section>
+</main>
+
+<div id="cam" class="overlay" hidden>
+  <video id="video" playsinline autoplay muted></video>
+  <div class="cam-bar">
+    <button id="camClose" class="icon">✕</button>
+    <button id="camShutter" class="shutter" aria-label="촬영"></button>
+    <button id="camFlip" class="icon">🔄</button>
+  </div>
+</div>
+
+<dialog id="dlgSettings">
+  <form method="dialog" id="formSettings">
+    <h2>설정 · API 키</h2>
+    <p class="hint">키는 이 기기 브라우저(localStorage)에만 저장되고, 해당 AI 회사 서버로만 직접 전송됩니다. 저장 후에는 끝 4자리만 보입니다.</p>
+    <div id="keyFields"></div>
+    <h3>RunPod Serverless</h3>
+    <label>엔드포인트 ID <input id="runpodEndpoint" autocomplete="off" spellcheck="false"></label>
+    <label>입력 템플릿 (JSON, {{prompt}} {{image_b64}} {{image_dataurl}} {{width}} {{height}} {{seed}})
+      <textarea id="runpodTemplate" rows="5" spellcheck="false"></textarea></label>
+    <div class="row"><button type="button" id="tplGeneric">기본 템플릿</button><button type="button" id="tplComfy">ComfyUI 템플릿</button></div>
+    <label>하루 비용 한도 (USD) <input id="dailyCap" type="number" step="0.5" min="0"></label>
+    <div class="row"><button value="cancel">닫기</button><button id="saveSettings" value="save" class="primary">저장</button></div>
+    <button type="button" id="wipeKeys" class="danger">모든 키 삭제</button>
+  </form>
+</dialog>
+
+<dialog id="dlgHistory">
+  <form method="dialog">
+    <h2>기록</h2>
+    <div id="histList" class="hist"></div>
+    <div class="row"><button value="close">닫기</button><button type="button" id="histClear" class="danger">기록 비우기</button></div>
+  </form>
+</dialog>
+</body>
+</html>

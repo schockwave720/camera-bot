@@ -1,0 +1,49 @@
+# 📷 카메라 봇 — AI 사진 변환 PWA
+
+사진을 찍고(또는 갤러리/공유로 보내고) 말하거나 적으면, 명화·수채화·지브리풍·카툰·픽사 3D·사이버펑크·연필스케치 등 원하는 스타일로 바꿔 줍니다.
+서버 없는 정적 웹앱(GitHub Pages). API 키는 **이 기기 브라우저 localStorage에만** 저장되고 각 AI 회사 API로 직접 전송됩니다. 저장소에는 키가 없습니다.
+
+- 앱: https://schockwave720.github.io/camera-bot/
+- 바로 촬영: https://schockwave720.github.io/camera-bot/?mode=camera  (`qr.png`를 폰 카메라로 스캔)
+
+## 사용법
+1. 링크를 Chrome(안드로이드)/Safari(아이폰)에서 열기 → ⚙️ 에서 키 입력(하나만 있어도 됨, WaveSpeed 추천).
+2. 홈 화면에 추가: 안드로이드 Chrome ⋮ → "앱 설치/홈 화면에 추가", 아이폰 Safari 공유 → "홈 화면에 추가".
+3. 📸 카메라(앱 안 실시간 카메라) / 🖼️ 갤러리 / 📷 기본카메라 중 하나로 사진.
+4. 스타일 버튼을 누르거나 🎤 로 말하기(한국어) 또는 직접 입력 → ✨ 변환하기.
+5. 슬라이더로 전/후 비교, 📤 공유(Web Share), 💾 저장, 🔁 결과로 한 번 더. 🕘 기록은 IndexedDB(최근 60장).
+
+카메라에서 바로 열기: QR 스캔(`?mode=camera` → 실시간 카메라가 바로 뜸), 홈 화면 아이콘 길게 누르기 → "바로 촬영" 바로가기(안드로이드),
+갤러리/카메라 앱의 **공유 → 카메라 봇** (안드로이드, 앱 설치 후 Web Share Target).
+
+## 모델 · 공급자 (브라우저 직접 호출, CORS 모두 허용 확인 2026-12-01)
+| 공급자 | 엔드포인트 | 모델 |
+|---|---|---|
+| WaveSpeed | `api.wavespeed.ai/api/v3/<model>` → `/predictions/<id>/result` | **기본: bytedance/seedream-v5.0-flash/edit (~$0.027)**, Seedream 5.5/5.0 Pro, Nano Banana 2.1/Pro, Qwen-Image 3.0, FLUX Kontext/FLUX.2, Grok Imagine 2.0 등 `/models`의 모든 edit 모델(매일 자동 갱신) |
+| xAI | `api.x.ai/v1/images/edits` | grok-imagine-image, grok-imagine-image-2.0 (`/v1/image-generation-models`로 갱신) |
+| Google Gemini | `generativelanguage.googleapis.com/v1beta/models/<m>:generateContent` | gemini-3.1-flash-image(Nano Banana 2), gemini-3-pro-image(Pro) 등 image 모델 자동 |
+| OpenRouter | `openrouter.ai/api/v1/chat/completions` (modalities image) | google/gemini-*-image 등 |
+| NovelAI | `image.novelai.net/ai/generate-image` (action img2img) | **nai-diffusion-5-full 만** |
+| RunPod Serverless | `api.runpod.ai/v2/<endpoint>/run` + `/status/<job>` | 내 엔드포인트(ComfyUI/Flux/Qwen-Image-Edit 등) |
+
+OpenAI 모델(gpt-image 등)은 모든 목록에서 제외됩니다. 자동 선택: 저렴한 기본(Seedream 5.0 Flash → Grok Imagine → Gemini Flash Image → OpenRouter → NAI → RunPod 순, 키가 있는 첫 번째).
+지시에 "고퀄/고품질/최고/디테일"이 있으면 상위 모델(Seedream 5.5 → Gemini 3 Pro Image → Grok Imagine 2.0)로 올립니다. 드롭다운으로 직접 고를 수도 있습니다.
+모든 공급자가 브라우저 CORS를 허용하므로 프록시는 필요 없습니다.
+
+## RunPod Serverless
+설정 → RunPod 키 + 엔드포인트 ID + 입력 템플릿. 앱이 `POST /v2/<id>/run {"input": <템플릿>}` 후 3초마다 `/status/<jobId>`를 COMPLETED까지 확인하고,
+출력에서 첫 이미지(데이터 URL, http URL, base64 — worker-comfyui의 `output.images[].data` 포함)를 찾아 보여 줍니다.
+템플릿 치환자: `{{prompt}} {{image_b64}} {{image_dataurl}} {{width}} {{height}} {{seed}}`.
+- **기본 템플릿**: `{"prompt":"{{prompt}}","image":"{{image_b64}}"}` (직접 만든 핸들러용)
+- **ComfyUI 템플릿** (`runpod/zimage-img2img-template.json`): [runpod-workers/worker-comfyui](https://github.com/runpod-workers/worker-comfyui) 형식
+  `{"workflow":{...},"images":[{"name":"input.jpg","image":"data:..."}]}`. Z-Image Turbo img2img (denoise 0.65) — 박스의 `runpod_img.py`와 같은 모델 파일
+  (z_image_turbo_bf16 / qwen_3_4b / ae). 다른 모델(Flux Kontext, Qwen-Image-Edit)은 ComfyUI에서 "Export (API)"한 워크플로를 붙여 넣고 텍스트에 `{{prompt}}`, LoadImage에 `input.jpg`.
+RunPod 이용약관상 성인 콘텐츠는 금지입니다.
+
+## 보안
+- 엄격한 CSP(`script-src 'self'`, 인라인 스크립트 없음), `referrer: strict-origin`.
+- 키는 저장 후 화면에 끝 4자리만 표시, 서비스워커는 API 요청을 캐시하지 않음. "모든 키 삭제" 버튼.
+- Gemini 키는 Google Cloud 콘솔에서 HTTP 리퍼러를 `https://schockwave720.github.io/*` 로 제한 권장. 각 공급자에 월 한도 설정 권장. 앱 안에도 하루 비용 한도(기본 $3).
+
+## 파일
+`index.html` · `app.js`(UI) · `providers.js`(공급자 호출, 브라우저/Node 공용) · `sw.js`(오프라인 + 공유 수신) · `manifest.json`(설치, 바로가기, share_target) · `icons/` · `qr.png` · `runpod/`
