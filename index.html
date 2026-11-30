@@ -24,6 +24,14 @@
   </div>
 </header>
 
+<div id="inAppBanner" class="banner" hidden>
+  <p>카톡 안에서는 홈화면 설치가 안 돼요. 오른쪽 위 ⋮ → 다른 브라우저로 열기</p>
+  <div class="row">
+    <a id="btnOpenChrome" hidden>Chrome으로 열기</a>
+    <button type="button" id="btnCopyPage" hidden>링크 복사</button>
+  </div>
+</div>
+
 <main>
   <section id="pick" class="card">
     <div class="pick-row">
@@ -84,9 +92,28 @@
       <textarea id="runpodTemplate" rows="5" spellcheck="false"></textarea></label>
     <div class="row"><button type="button" id="tplGeneric">기본 템플릿</button><button type="button" id="tplComfy">ComfyUI 템플릿</button></div>
     <label>하루 비용 한도 (USD) <input id="dailyCap" type="number" step="0.5" min="0"></label>
+    <h3>🔗 설정 링크</h3>
+    <label class="check"><input type="checkbox" id="setLinkOn"> 설정 링크 만들기 (기본 꺼짐 · 꼭 필요할 때만)</label>
+    <div id="linkBox" hidden>
+      <p class="warnbox">⚠️ 이 링크는 <b>API 키(=결제 카드와 같은 비밀번호)</b>를 담고 있어요. <b>단톡방·SNS·스크린샷·공용 PC에 절대 올리지 마세요.</b> PIN은 링크와 <b>다른 방법</b>(전화·직접 말하기)으로 알려 주세요. 상대 기기에서 열고 PIN을 입력하면 키가 저장되고, 그다음에야 주소창에서 지워져요.</p>
+      <div class="row pinrow">
+        <input type="password" id="setPin" inputmode="numeric" autocomplete="new-password" value="950809" placeholder="PIN (필수 · 6자리 이상)">
+        <button type="button" id="btnSetupLink">🔗 설정 링크 복사</button>
+        <button type="button" id="btnShareLink" hidden>📤 공유</button>
+      </div>
+    </div>
     <div class="row"><button value="cancel">닫기</button><button id="saveSettings" value="save" class="primary">저장</button></div>
     <button type="button" id="wipeKeys" class="danger">모든 키 삭제</button>
   </form>
+</dialog>
+
+<dialog id="dlgPin">
+  <h2>🔒 설정 링크 열기</h2>
+  <p class="hint">따로 알려 준 <b>PIN</b>을 입력하면 이 기기에 API 키가 저장돼요.</p>
+  <p class="hint warn" id="pinInAppHint" hidden>카톡 안에서 입력하면 다른 브라우저로 키가 안 넘어가요. 먼저 다른 브라우저로 여세요.</p>
+  <input type="password" id="pinIn" inputmode="numeric" autocomplete="off" placeholder="PIN">
+  <div class="hint" id="pinMsg"></div>
+  <div class="row"><button type="button" id="pinOk" class="primary">확인</button><button type="button" id="pinCancel">닫기</button></div>
 </dialog>
 
 <dialog id="dlgHistory">
@@ -96,5 +123,6 @@
     <div class="row"><button value="close">닫기</button><button type="button" id="histClear" class="danger">기록 비우기</button></div>
   </form>
 </dialog>
+<div id="toast" class="toast" role="status"></div>
 </body>
 </html>

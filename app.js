@@ -7,6 +7,154 @@ const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod'];
 const ls = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
+// ---------- toast / clipboard ----------
+function toast(t) {
+  const e = $('toast'); e.textContent = t; e.classList.add('show');
+  clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2600);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return 'clipboard'; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove();
+    if (ok) return 'fallback';
+    throw new Error('copy failed');
+  }
+}
+
+// ---------- PIN 설정 링크 (#ek=) : PBKDF2-SHA256 31만 회 → AES-GCM 256 ----------
+// PIN은 링크에 넣지 않음. 열어도 PIN이 맞기 전에는 주소창의 #ek= 를 지우지 않음
+// (카톡 '다른 브라우저로 열기'가 빈 링크로 넘어가지 않게).
+const PBKDF2_ITERS = 310000;
+const b64u = {
+  enc(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+  dec(s) {
+    const pad = s.length % 4 === 2 ? '==' : s.length % 4 === 3 ? '=' : '';
+    return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + pad), (c) => c.charCodeAt(0));
+  },
+};
+async function pinKey(pin, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: PBKDF2_ITERS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function sealKeys(obj, pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await pinKey(pin, salt), new TextEncoder().encode(JSON.stringify(obj))));
+  const out = new Uint8Array(1 + 16 + 12 + ct.length); out[0] = 1; out.set(salt, 1); out.set(iv, 17); out.set(ct, 29);
+  return b64u.enc(out);
+}
+async function openKeys(tok, pin) {
+  const u = b64u.dec(tok); if (u[0] !== 1) throw new Error('형식 오류');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(17, 29) }, await pinKey(pin, u.slice(1, 17)), u.slice(29));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+const INAPP_RE = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i;
+const isInApp = () => INAPP_RE.test(navigator.userAgent);
+function chromeIntent(url) {
+  const u = new URL(url);
+  return `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+}
+function showInAppBanner() {
+  if (!isInApp()) return;
+  const b = $('inAppBanner'); b.hidden = false;
+  const url = location.href;
+  const android = /Android/i.test(navigator.userAgent);
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (android) { const a = $('btnOpenChrome'); a.hidden = false; a.href = chromeIntent(url); }
+  if (ios || !android) $('btnCopyPage').hidden = false;
+}
+
+function collectSetup() {
+  const k = { ...keys };
+  document.querySelectorAll('#keyFields input').forEach((i) => { const v = i.value.trim(); if (v) k[i.dataset.p] = v; });
+  const ep = $('runpodEndpoint')?.value.trim(); if (ep) k.runpodEndpoint = ep;
+  const tpl = $('runpodTemplate')?.value.trim(); if (tpl) k.runpodTemplate = tpl;
+  return { keys: k, pick: $('model')?.value || ls(LS.pick, 'auto'), cap: +($('dailyCap')?.value) || ls(LS.cap, 3) };
+}
+function applySetup(j) {
+  if (j.keys && typeof j.keys === 'object') keys = { ...j.keys };
+  else {
+    keys = { ...keys };
+    for (const p of KEYP) if (typeof j[p] === 'string' && j[p].trim()) keys[p] = j[p].trim();
+    if (j.runpodEndpoint) keys.runpodEndpoint = j.runpodEndpoint;
+    if (j.runpodTemplate) keys.runpodTemplate = j.runpodTemplate;
+  }
+  lsSet(LS.keys, keys);
+  if (j.pick) lsSet(LS.pick, j.pick);
+  if (j.cap != null && j.cap !== '') lsSet(LS.cap, +j.cap);
+  lsSet(LS.modelsAt, 0);
+  renderModels(); refreshModels(false); renderCost();
+  return KEYP.filter((p) => keys[p]).length;
+}
+async function makeSetupUrl() {
+  if (!$('setLinkOn').checked) { toast('먼저 설정 링크 만들기를 켜 주세요'); return null; }
+  const pin = $('setPin').value.trim();
+  if (!/^\d{6,}$/.test(pin)) { toast('PIN은 숫자 6자리 이상으로 정해 주세요'); $('setPin').focus(); return null; }
+  const payload = collectSetup();
+  const n = KEYP.filter((p) => payload.keys[p]).length;
+  if (!n) { toast('키를 먼저 입력하거나 저장해 주세요'); return null; }
+  return { url: location.origin + location.pathname + '#ek=' + await sealKeys(payload, pin), n };
+}
+async function onCopySetup() {
+  const r = await makeSetupUrl(); if (!r) return;
+  try { await copyText(r.url); toast(`🔒 PIN 잠금 링크 복사됨 (키 ${r.n}개) — PIN은 따로 알려 주세요`); }
+  catch { toast('복사에 실패했어요. 📤 공유를 이용해 주세요.'); }
+}
+async function onShareSetup() {
+  const r = await makeSetupUrl(); if (!r) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: '카메라 봇 설정', text: 'PIN은 따로 알려 주세요. 단톡·SNS에는 올리지 마세요.', url: r.url });
+      toast('📤 설정 링크를 공유 창으로 보냈어요 — PIN은 따로 알려 주세요');
+      return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await copyText(r.url); toast(`🔒 PIN 잠금 링크 복사됨 (키 ${r.n}개) — PIN은 따로 알려 주세요`); }
+  catch { toast('공유에 실패했어요'); }
+}
+function handleSetupLink() {
+  const m = location.hash.match(/[#&]ek=([^&]+)/);
+  if (!m) return;
+  window.__pinPending = true;
+  const tok = decodeURIComponent(m[1]);
+  let tries = 0;
+  if (isInApp()) $('pinInAppHint').hidden = false;
+  $('pinIn').disabled = false; $('pinIn').value = ''; $('pinOk').disabled = false; $('pinMsg').textContent = '';
+  const go = async () => {
+    const pin = $('pinIn').value.trim(); if (!pin) return;
+    $('pinOk').disabled = true; $('pinMsg').textContent = '🔓 여는 중…';
+    try {
+      const n = applySetup(await openKeys(tok, pin));
+      $('pinIn').value = ''; $('dlgPin').close();
+      history.replaceState(null, '', location.pathname + location.search);
+      window.__pinPending = false;
+      toast(`✅ 키 ${n}개가 이 기기에 저장됐어요`);
+      setStatus('설정 링크에서 키가 저장됐어요');
+    } catch {
+      tries++;
+      $('pinMsg').textContent = tries >= 5 ? '❌ 5번 틀렸어요. 새 링크를 받아 주세요.' : `❌ PIN이 맞지 않아요 (${tries}/5)`;
+      if (tries >= 5) $('pinIn').disabled = true;
+    } finally { $('pinOk').disabled = tries >= 5; }
+  };
+  $('pinOk').onclick = go;
+  $('pinIn').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  $('pinCancel').onclick = () => $('dlgPin').close();
+  setTimeout(() => { $('dlgPin').showModal(); $('pinIn').focus(); }, 200);
+}
+window.addEventListener('hashchange', () => { if (/[#&]ek=/.test(location.hash)) handleSetupLink(); });
+
+
 const KEEP = ' Keep the same subject, identity, pose and composition, but fully apply the new style to the whole image.';
 const STYLES = [
   ['🎨 명화/유화', 'Repaint this photo as a classical oil painting masterpiece in the style of Van Gogh, thick visible impasto brushstrokes, rich colors, canvas texture.'],
@@ -37,13 +185,15 @@ let rec = null;
 
 // ---------- boot ----------
 renderStyles(); renderModels(); renderCost(); bindUI();
+showInAppBanner();
+handleSetupLink();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 refreshModels(false);
 setInterval(() => refreshModels(false), 3 * 3600e3);
 const qs = new URLSearchParams(location.search);
 if (qs.get('shared')) loadShared();
-if (qs.get('mode') === 'camera') openCam();
-if (!KEYP.some((p) => keys[p])) setStatus('⚙️ 설정에서 API 키를 하나 이상 넣어 주세요 (WaveSpeed 추천: 장당 약 $0.03).');
+if (qs.get('mode') === 'camera' && !window.__pinPending) openCam();
+if (!KEYP.some((p) => keys[p]) && !window.__pinPending) setStatus('⚙️ 설정에서 API 키를 하나 이상 넣어 주세요 (WaveSpeed 추천: 장당 약 $0.03).');
 
 function bindUI() {
   $('btnLive').onclick = openCam;
@@ -64,6 +214,16 @@ function bindUI() {
   $('wipeKeys').onclick = () => { if (confirm('이 기기에 저장된 모든 키를 지울까요?')) { keys = {}; lsSet(LS.keys, keys); $('dlgSettings').close(); renderModels(); } };
   $('histClear').onclick = async () => { if (confirm('기록을 모두 지울까요?')) { await dbClear(); openHistory(); } };
   $('instr').oninput = updateGo;
+  $('setLinkOn').onchange = () => {
+    $('linkBox').hidden = !$('setLinkOn').checked;
+    if ($('setLinkOn').checked && navigator.share) $('btnShareLink').hidden = false;
+  };
+  $('btnSetupLink').onclick = onCopySetup;
+  $('btnShareLink').onclick = onShareSetup;
+  $('btnCopyPage').onclick = async () => {
+    try { await copyText(location.href); toast('📋 링크를 복사했어요. 크롬/사파리 주소창에 붙여 넣으세요'); }
+    catch { toast('복사에 실패했어요. 주소창의 링크를 길게 눌러 복사해 주세요'); }
+  };
 }
 
 // ---------- styles / models ----------
@@ -121,7 +281,7 @@ async function loadShared() {
   try {
     const c = await caches.open('cb-share'); const r = await c.match('shared-image');
     if (r) { await setSource(await r.blob()); await c.delete('shared-image'); }
-    history.replaceState(null, '', location.pathname);
+    if (!window.__pinPending) history.replaceState(null, '', location.pathname);
   } catch { /* ignore */ }
 }
 
@@ -232,6 +392,10 @@ function openSettings() {
   $('runpodEndpoint').value = keys.runpodEndpoint || '';
   $('runpodTemplate').value = keys.runpodTemplate || RUNPOD_TEMPLATES.generic;
   $('dailyCap').value = ls(LS.cap, 3);
+  $('setLinkOn').checked = false;
+  $('linkBox').hidden = true;
+  $('setPin').value = '950809';
+  $('btnShareLink').hidden = !navigator.share;
   $('dlgSettings').showModal();
 }
 function saveSettings() {
