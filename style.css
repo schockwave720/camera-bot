@@ -51,5 +51,5 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 .pinrow{align-items:center}
 .pinrow input{flex:1;min-width:8em}
 #btnOpenChrome{display:inline-block;text-decoration:none;text-align:center;background:var(--acc);color:#111;font-weight:700;border-radius:12px;padding:10px 12px}
-#btnOpenChrome[hidden],#btnCopyPage[hidden],#linkBox[hidden],#btnShareLink[hidden]{display:none}
+#btnOpenChrome[hidden],#btnCopyPage[hidden],#linkBox[hidden],#btnShareLink[hidden],#btnLock[hidden],#btnChangePin[hidden],#pinCancel[hidden]{display:none}
 .hint.warn{color:#ffb084;margin:8px 0}

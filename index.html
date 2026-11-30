@@ -19,6 +19,7 @@
   <h1>📷 카메라 봇</h1>
   <div class="hdr-btns">
     <span id="cost" class="chip" title="오늘 예상 비용">$0.00</span>
+    <button id="btnLock" class="icon" hidden aria-label="잠금">🔒</button>
     <button id="btnHistory" class="icon" aria-label="기록">🕘</button>
     <button id="btnSettings" class="icon" aria-label="설정">⚙️</button>
   </div>
@@ -84,7 +85,7 @@
 <dialog id="dlgSettings">
   <form method="dialog" id="formSettings">
     <h2>설정 · API 키</h2>
-    <p class="hint">키는 이 기기 브라우저(localStorage)에만 저장되고, 해당 AI 회사 서버로만 직접 전송됩니다. 저장 후에는 끝 4자리만 보입니다.</p>
+    <p class="hint">키는 PIN으로 암호화되어 이 기기 브라우저에만 저장됩니다. 잠금을 푼 동안에만 메모리에서 쓰이고, 저장소와 주소창에는 암호문만 남습니다. 화면에는 끝 4자리만 보입니다.</p>
     <div id="keyFields"></div>
     <h3>RunPod Serverless</h3>
     <label>엔드포인트 ID <input id="runpodEndpoint" autocomplete="off" spellcheck="false"></label>
@@ -95,25 +96,38 @@
     <h3>🔗 설정 링크</h3>
     <label class="check"><input type="checkbox" id="setLinkOn"> 설정 링크 만들기 (기본 꺼짐 · 꼭 필요할 때만)</label>
     <div id="linkBox" hidden>
-      <p class="warnbox">⚠️ 이 링크는 <b>API 키(=결제 카드와 같은 비밀번호)</b>를 담고 있어요. <b>단톡방·SNS·스크린샷·공용 PC에 절대 올리지 마세요.</b> PIN은 링크와 <b>다른 방법</b>(전화·직접 말하기)으로 알려 주세요. 상대 기기에서 열고 PIN을 입력하면 키가 저장되고, 그다음에야 주소창에서 지워져요.</p>
+      <p class="warnbox">⚠️ 이 링크는 <b>API 키(=결제 카드와 같은 비밀번호)</b>를 담고 있어요. <b>단톡방·SNS·스크린샷·공용 PC에 절대 올리지 마세요.</b> PIN은 링크와 <b>다른 방법</b>(전화·직접 말하기)으로 알려 주세요. 상대 기기에서 열고 PIN을 입력하면 키가 암호화되어 저장되고, 그다음에야 주소창에서 지워져요.</p>
       <div class="row pinrow">
         <input type="password" id="setPin" inputmode="numeric" autocomplete="new-password" value="950809" placeholder="PIN (필수 · 6자리 이상)">
         <button type="button" id="btnSetupLink">🔗 설정 링크 복사</button>
         <button type="button" id="btnShareLink" hidden>📤 공유</button>
       </div>
     </div>
-    <div class="row"><button value="cancel">닫기</button><button id="saveSettings" value="save" class="primary">저장</button></div>
+    <div class="row">
+      <button value="cancel">닫기</button>
+      <button type="button" id="saveSettings" class="primary">저장</button>
+    </div>
+    <div class="row"><button type="button" id="btnChangePin" hidden>PIN 변경</button></div>
     <button type="button" id="wipeKeys" class="danger">모든 키 삭제</button>
   </form>
 </dialog>
 
 <dialog id="dlgPin">
-  <h2>🔒 설정 링크 열기</h2>
-  <p class="hint">따로 알려 준 <b>PIN</b>을 입력하면 이 기기에 API 키가 저장돼요.</p>
+  <h2 id="pinTitle">🔒 잠금 해제</h2>
+  <p class="hint" id="pinHint">따로 알려 준 PIN을 입력하면 이 기기의 키를 쓸 수 있어요.</p>
   <p class="hint warn" id="pinInAppHint" hidden>카톡 안에서 입력하면 다른 브라우저로 키가 안 넘어가요. 먼저 다른 브라우저로 여세요.</p>
   <input type="password" id="pinIn" inputmode="numeric" autocomplete="off" placeholder="PIN">
   <div class="hint" id="pinMsg"></div>
   <div class="row"><button type="button" id="pinOk" class="primary">확인</button><button type="button" id="pinCancel">닫기</button></div>
+</dialog>
+
+<dialog id="dlgChangePin">
+  <h2>PIN 변경</h2>
+  <label>현재 PIN <input type="password" id="pinOld" inputmode="numeric" autocomplete="off"></label>
+  <label>새 PIN <input type="password" id="pinNew" inputmode="numeric" autocomplete="new-password" placeholder="숫자 6자리 이상"></label>
+  <label>새 PIN 확인 <input type="password" id="pinNew2" inputmode="numeric" autocomplete="new-password"></label>
+  <div class="hint" id="pinChangeMsg"></div>
+  <div class="row"><button type="button" id="pinChangeOk" class="primary">변경</button><button type="button" id="pinChangeCancel">닫기</button></div>
 </dialog>
 
 <dialog id="dlgHistory">
