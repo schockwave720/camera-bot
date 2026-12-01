@@ -3,7 +3,7 @@ import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, tran
 import { loadCatalog, refreshCivCatalog, refreshLLMs, catalogInfo, FREE_INFO } from './catalog.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
 import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE, CIV_STRENGTH } from './director.js';
-import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry, SITUATIONS, LLMS } from './auteur.js';
+import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry, SITUATIONS, LLMS, wantsNAI } from './auteur.js';
 
 const $ = (id) => document.getElementById(id);
 const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem', freeFirst: 'cb.freeFirst' };
@@ -653,6 +653,7 @@ async function go(opt = {}) {
   const secs = () => Math.round((Date.now() - t0) / 1000);
   let label = ''; const tick = setInterval(() => setStatus(`⏳ ${label} ${secs()}초`), 1000);
   const tried = [];
+  hideFallback();
   try {
     let prompt = buildPrompt(), nai = naiTags(), chain, rw = null, strength;
     if (adult) {
@@ -661,7 +662,7 @@ async function go(opt = {}) {
       prompt = rw.prompt; nai = rw.tags || rw.prompt; strength = rw.style === 'anime' ? 0.72 : 0.75;
       if (/^civitai:/.test(picked) && civitaiMeta(picked)?.media === 'anime') rw.style = 'anime';
       chain = adultChain(rw.style, keys);
-      if (picked !== 'auto') chain = [picked, ...chain.filter((x) => x !== picked)];
+      if (picked !== 'auto') chain = opt.allowFallback ? chain.filter((x) => x !== picked) : [picked]; // pinned: no silent switch (v10)
     } else {
       const id = picked === 'auto' ? autoPick(instr, keys) : picked;
       chain = id ? [id] : [];
@@ -676,7 +677,8 @@ async function go(opt = {}) {
       try { r = await runOneL(id, prompt, nai, id.startsWith('civitai:') ? (rw?.style === 'anime' ? 0.6 : 0.62) : strength, adult, (p) => { label = base + civStatusKo(p); }); break; }
       catch (e) {
         if (ctrl.signal.aborted) throw e;
-        tried.push(`${meta.label || id}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류'}`); lastErr = e;
+        tried.push(`${meta.label || id}: ${oneLine(e)}`); lastErr = e;
+        if (/^nai:/.test(id) && !opt.allowFallback) break; // NAI: report the V5 error, never switch silently
         if (!adult) break; // normal mode: report error, keep old behaviour
       }
     }
@@ -685,11 +687,15 @@ async function go(opt = {}) {
     result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt, adult, llm: rw?.llm, vision: rw?.vision, tags: rw?.tags, tried };
     lastRun = { adult, model: r.model, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, llm: rw?.llm || null, llmSkipped: rw?.skipped || [], vision: rw?.vision || null, style: rw?.style || null, promptLen: prompt.length, prompt: adult ? prompt : null, tags: rw?.tags || null, tried, secs: secs() };
     showResult(); addUsage(+r.meta.price || 0, r.buzz);
+    showActualModel(r.model, tried.length ? { chosen: tried[0].split(': ')[0], reason: tried[0].split(': ').slice(1).join(': ') } : opt.allowFallback ? { chosen: '고정 모델', reason: '직접 눌러서 대체' } : null);
     setStatus(`✅ 완료 (${secs()}초)${r.buzz != null ? ` · ⚡${r.buzz} Buzz (${r.mode})` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
     if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr, style: style != null ? STYLES[style][0] : '', before: await thumb(src.blob), after: r.blob });
   } catch (e) {
     lastRun = { adult, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null, tried };
     const m = e.message || String(e);
+    if (adult && !opt.allowFallback && ($('model').value !== 'auto' || /^NovelAI/.test(m))) {
+      const b = $('btnFallback'); b.textContent = '🔁 다른 모델로 대신 그리기'; b.hidden = false; b.onclick = () => { b.hidden = true; go({ allowFallback: true }); };
+    }
     setStatus('❌ ' + m + (tried.length ? '\n시도: ' + tried.join(' → ') : '') + (/HTTP 4(01|03)/.test(m) ? '\n→ 키를 확인해 주세요.' : !adult && FILTER_RE.test(m) ? '\n→ 🔞 무검열 모드를 켜고 다시 해 보세요.' : /HTTP 4(00|22)/.test(m) ? '\n→ 다른 모델을 골라 다시 시도해 보세요.' : ''), true);
   } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
 }
@@ -957,8 +963,9 @@ async function goDirector(opt = {}) {
     dir = { ...d, instr, adult };
     renderDirector();
     if (opt.planOnly) { lastRun = { director: true, planOnly: true, adult, plan: d.plan, vision: d.vision, directorModel: d.director, secs: secs() }; setStatus(`📝 프롬프트 완성 (${secs()}초) · 아래 🎬 디렉터 시트에서 구독 앱으로 보내거나 고쳐서 생성하세요.`); return; }
-    await generateFromPlan(t0, (l) => { label = l; });
+    await generateFromPlan(t0, (l) => { label = l; }, opt.fallbackChain ? { chain: opt.fallbackChain, allowFallback: true } : {});
   } catch (e) {
+    if (e.strictStop) { lastRun = { adult: dir?.adult, director: true, error: e.message, strictStop: true, tried: e.tried }; showStrictStop(e, () => goDirector({ fallbackChain: pendingFallback.rest, reuse: true })); return; }
     lastRun = { adult, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null };
     setStatus('❌ ' + (e.message || e), true);
   } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
@@ -968,33 +975,63 @@ function checkAdultSpec(spec) {
   if (Number.isFinite(age) && age < 18) throw new MinorRefusal('원본 그림 속 인물이 미성년자로 보여서 성인 변환은 하지 않아요.');
   if (mentionsMinor(String(spec.subject || ''))) throw new MinorRefusal('원본 그림에 미성년자로 보이는 인물이 있어서 성인 변환은 하지 않아요.');
 }
-async function generateFromPlan(t0, setLabel) {
+async function generateFromPlan(t0, setLabel, ov = {}) {
   const secs = () => Math.round((Date.now() - t0) / 1000);
   const { plan, adult } = dir;
   const hq = HQ_RE2.test(dir.instr || '');
   let chain = dir.ai && dir.steps?.length ? [...dir.steps] : directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
   const picked = $('model').value;
-  if (picked !== 'auto' && !(dir.ai && catalogEntry(picked))) chain = [/^civ(itai|gen):/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
+  // AI 감독 mode: the director already honoured the pin (v10). Before v10 a non-catalog dropdown pick was forced in front here — the MAI bug.
+  if (!dir.ai && picked !== 'auto') chain = [/^civ(itai|gen):/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
   if (!chain.length) throw new Error('사용할 수 있는 키가 없어요.');
+  const strict = !ov.allowFallback && (dir.ai ? !!dir.strict : picked !== 'auto' || /^nai:/.test(chain[0].id));
+  const chosen = chain[0];
+  if (ov.chain) chain = ov.chain;
   const u = usageToday(); const cap = +ls(LS.cap, 3);
   const tried = []; let r = null, lastErr = null;
-  for (const step of chain) {
+  for (const step of (strict ? chain.slice(0, 1) : chain)) {
     const meta = stepMeta(step.id.split('#')[0]);
     if (cap > 0 && u.usd + (+meta.price || 0) > cap) { lastErr = new Error(`오늘 비용 한도 $${cap} 도달.`); break; }
     const base = `${adult ? '🔞' : ''}🎬 ${stepLabel(step)} 로 생성 중…`; setLabel(base); setStatus('⏳ ' + stepLabel(step));
     try { r = await runStep(step, plan, (p) => setLabel(base + civStatusKo(p))); break; }
-    catch (e) { if (ctrl.signal.aborted) throw e; tried.push(`${stepLabel(step)}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류 ' + String(e.message).slice(0, 60)}`); lastErr = e; }
+    catch (e) {
+      if (ctrl.signal.aborted) throw e;
+      tried.push(`${stepLabel(step)}: ${oneLine(e)}`); lastErr = e;
+      if (strict) { const err = new Error(`${stepLabel(step)} 실패 — ${oneLine(e)}`); err.strictStop = true; err.tried = tried; err.rest = chain.slice(1); err.failedLabel = stepLabel(step); throw err; }
+    }
   }
   if (!r) throw lastErr || new Error('생성 실패');
+  const switched = r && (ov.chain || tried.length) ? { chosen: ov.chain ? (dir.lastFailed || stepLabel(chosen)) : stepLabel(chosen), reason: ov.chain ? '직접 눌러서 대체' : tried[0] } : null;
   if (result?.objectUrl) URL.revokeObjectURL(result.objectUrl);
   result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt: plan.prompt, adult, llm: dir.director, tried, director: true };
-  lastRun = { adult, director: true, model: r.model, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
+  lastRun = { adult, director: true, model: r.model, naiSource: r.naiSource || null, switched, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
   showResult(); addUsage(+r.meta.price || 0, r.buzz);
-  $('dirMeta').textContent = `그림 모델: ${r.model}${r.buzz != null ? ` · ⚡${r.buzz} Buzz · ${r.mode}` : ''} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
+  showActualModel(r.model, switched);
+  $('dirMeta').textContent = `그림 모델: ${r.model}${r.naiSource ? ' · ' + r.naiSource : ''}${r.buzz != null ? ` · ⚡${r.buzz} Buzz · ${r.mode}` : ''} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
   if (dir.ai) setStatus('⏳ 🎬 감독이 결과를 보는 중…'); else setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${r.buzz != null ? ` · ⚡${r.buzz} Buzz` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
   if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr: dir.instr, style: '🎬', before: await thumb(src.blob), after: r.blob });
 }
 const STRAT_KO = { reference: '레퍼런스 재창조', edit: '편집', style: '스타일 변환' };
+// ---------- v10: no silent fallback ----------
+let pendingFallback = null;
+function oneLine(e) { return String(e?.message || e).replace(/\s+/g, ' ').slice(0, 180); }
+function hideFallback() { pendingFallback = null; if ($('btnFallback')) $('btnFallback').hidden = true; if ($('actualModel')) $('actualModel').hidden = true; }
+function showStrictStop(e, run) {
+  setStatus('❌ ' + e.message, true);
+  if (dir) dir.lastFailed = e.failedLabel;
+  const b = $('btnFallback');
+  if (!e.rest?.length) { b.hidden = true; return; }
+  pendingFallback = { rest: e.rest, run };
+  b.textContent = `🔁 다른 모델로 대신 그리기 (${stepLabel(e.rest[0])}${e.rest.length > 1 ? ' 외 ' + (e.rest.length - 1) : ''})`;
+  b.hidden = false;
+  b.onclick = () => { const f = pendingFallback; if (!f) return; b.hidden = true; f.run(); };
+}
+function showActualModel(model, switched) {
+  const el = $('actualModel'); if (!el) return;
+  const label = stepMeta(String(model).split(' ')[0]).label || model;
+  el.hidden = false; el.classList.toggle('warn', !!switched);
+  el.textContent = switched ? `⚠️ 실제 사용 모델: ${label} (선택한 ${switched.chosen} 실패: ${switched.reason})` : `🖼️ 실제 사용 모델: ${label}`;
+}
 function renderDirector() {
   const { plan, spec } = dir;
   $('dirBox').hidden = false;
@@ -1156,24 +1193,28 @@ async function goAuteur(opt = {}, ov = {}) {
   if (ctrl) { ctrl.abort(); return; }
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요.', true); return; }
   if (!src) { setStatus('먼저 그림을 넣어 주세요.', true); return; }
-  let instr = ov.refine ? '(감독 자체 보완 — 직전 결과를 이어서) ' + ov.instr : ov.instr ?? $('instr').value.trim();
-  if (style != null && !ov.refine) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
+  const fb = ov.fallback && dir?.ai ? pendingFallback : null; // owner pressed '다른 모델로 대신 그리기': reuse the plan, run the next models
+  let instr = fb ? dir.instr : ov.refine ? '(감독 자체 보완 — 직전 결과를 이어서) ' + ov.instr : ov.instr ?? $('instr').value.trim();
+  if (style != null && !ov.refine && !fb) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
   const mode = $('adultMode').value;
   const lastAdult = !!sessionTurns[sessionTurns.length - 1]?.adult;
   const adult = mode === 'on' || (mode === 'auto' && (isAdultRequest(instr) || lastAdult || memory().some((m) => isAdultRequest(m))));
   if (mentionsMinor(instr)) { setStatus('❌ 미성년자로 보이는 요청은 하지 않아요. 모든 인물은 성인이어야 해요.', true); lastRun = { adult, auteur: true, refused: 'minor' }; return; }
   if (adult && !adultConsent()) { setStatus('무검열 모드를 취소했어요.'); return; }
   // "기억해: …" is always a standing preference — store before directing so it applies now.
-  const explicit = ov.refine ? [] : explicitMemories(instr);
+  const explicit = ov.refine || fb ? [] : explicitMemories(instr);
   if (explicit.length) setMemory(mergeMemory(memory(), explicit));
   const persona = currentPersona();
   ctrl = new AbortController(); const t0 = Date.now(); const secs = () => Math.round((Date.now() - t0) / 1000);
   $('btnGo').textContent = '⏹ 취소';
   let label = ''; const tick = setInterval(() => setStatus(`⏳ ${label} ${secs()}초`), 1000);
+  hideFallback();
   try {
     label = `🎬 ${persona.name} 감독이 그림을 보고 구상 중…`; setStatus('⏳ ' + label);
     const picked = $('model').value;
-    const a = await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: picked !== 'auto' ? picked : null, freeFirst: freeFirst(), signal: ctrl.signal });
+    // v10: "NAI로 …" in the instruction pins NAI V5 (beats a stale dropdown pick); otherwise the dropdown pick is the pin.
+    const pinId = wantsNAI(instr) && !ov.refine ? 'nai:nai-diffusion-5-full' : picked !== 'auto' ? picked : null;
+    const a = fb ? dir.a : await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: pinId, freeFirst: freeFirst(), signal: ctrl.signal });
     const d = a.decision;
     const memBefore = memory();
     // Director proposes standing prefs; accept them only when the OWNER signalled permanence (never from self-refine rounds).
@@ -1181,17 +1222,18 @@ async function goAuteur(opt = {}, ov = {}) {
     const revoke = !ov.refine && /잊어|그만|하지\s*마|빼\s*줘|없애|forget|stop/i.test(instr);
     d.memory_add = standing ? d.memory_add : []; d.memory_remove = revoke ? d.memory_remove : [];
     setMemory(mergeMemory(memBefore, [...d.memory_add, ...explicit], d.memory_remove));
-    const { steps, plan } = stepsFromDecision(d, keys);
-    const genSrc = d.use_previous_result && prevResultImg ? prevResultImg : src;
-    dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc };
-    renderDirector();
+    const { steps, plan } = fb ? dir : stepsFromDecision(d, keys);
+    const genSrc = fb ? dir.genSrc : d.use_previous_result && prevResultImg ? prevResultImg : src;
+    // Strict = no silent model switch: owner pinned a model, or the director chose NAI (owner rule: NAI V5 only, never a silent fallback).
+    const strict = !!pinId || /^nai:/.test(steps[0]?.id || '');
+    if (!fb) { dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc, a, strict, pinned: pinId }; renderDirector(); }
     if (opt.planOnly || d.model === 'sub_handoff' || !steps.length) {
       const handoff = !opt.planOnly;
       lastRun = { auteur: true, director: true, planOnly: true, handoff, adult, decision: d, directorModel: a.director, secs: secs() };
       setStatus(handoff ? `🆓 감독 선택: 구독 앱으로 넘기기 (${secs()}초) · 아래 🎬 디렉터 시트에서 📋 복사 → Gemini/Grok 앱에 붙여넣고 사진 첨부 · ${d.summary_ko}` : `📝 감독 구상 완료 (${secs()}초) · ${d.summary_ko}`);
       return;
     }
-    await generateFromPlan(t0, (l) => { label = l; });
+    await generateFromPlan(t0, (l) => { label = l; }, fb ? { chain: fb.rest, allowFallback: true } : {});
     const gen = lastRun;
     label = `🎬 ${persona.name} 감독이 결과를 보는 중…`;
     let crit = null;
@@ -1203,10 +1245,11 @@ async function goAuteur(opt = {}, ov = {}) {
     renderAuteur(dir, { model: gen.model, buzz: gen.buzz }, crit);
     lastRun = { ...gen, auteur: true, persona: persona.id, freeFirst: freeFirst(), directorFree: !!a.directorFree, decision: { model: d.model, situation: d.situation, loras: d.params.loras, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
       usedPrevious: genSrc !== src, critique: crit, memory: memory(), memoryBefore: memBefore, explicitMemory: explicit, sessionLen: sessionTurns.length, refine: !!ov.refine, secs: secs() };
-    setStatus(`✅ 완료 (${secs()}초) · 🎬 ${persona.name}: ${catalogEntry(d.model)?.k || d.model}${gen.buzz != null ? ' · ⚡' + gen.buzz + ' Buzz' : ''}${gen.tried?.length ? ' · 예비 전환: ' + gen.tried.join(', ') : ''}`);
+    setStatus(`✅ 완료 (${secs()}초) · 🎬 ${persona.name}: ${gen.switched ? '⚠️ 실제 사용 모델 ' + (stepMeta(String(gen.model).split(' ')[0]).label || gen.model) + ' (선택 ' + (catalogEntry(d.model)?.k || d.model) + ' 대신)' : catalogEntry(d.model)?.k || d.model}${gen.buzz != null ? ' · ⚡' + gen.buzz + ' Buzz' : ''}${gen.tried?.length ? ' · 예비 전환: ' + gen.tried.join(', ') : ''}`);
   } catch (e) {
-    lastRun = { adult, auteur: true, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null };
-    setStatus('❌ ' + (e.message || e), true);
+    lastRun = { adult, auteur: true, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null, strictStop: !!e.strictStop, tried: e.tried || [] };
+    if (e.strictStop) showStrictStop(e, () => goAuteur({}, { fallback: true }));
+    else setStatus('❌ ' + (e.message || e), true);
   } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
 }
 Object.assign(window.__cbTest, { memory: () => memory(), session: () => sessionTurns.map((t) => ({ instr: t.instr, modelK: t.modelK, adult: t.adult })), critique: () => lastCritique });

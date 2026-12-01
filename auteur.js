@@ -57,9 +57,22 @@ export function registerCatalog(cat) {
   CATALOG.length = 0; CATALOG.push(...keep, ...civ); reindex();
   return civ.length;
 }
+// v10: the owner may pin ANY model from the 모델 list, not only catalog ones. Give it a catalog entry so the director
+// is told about it and stepsFromDecision can run it (before v10 a non-catalog pin was silently put in front of the director's pick).
+export function pinEntry(id, label = '') {
+  const base = String(id || '').split('#')[0];
+  if (!base || base === 'auto') return null;
+  const hit = catalogEntry(base); if (hit) return hit;
+  const kind = /^civ(itai|gen):/.test(base) ? 'civitai' : /^nai:/.test(base) ? 'nai' : /image-to-image$|^runpod:/.test(base) ? 'img2img' : /^pollinations:/.test(base) ? 'free_t2i' : 'edit';
+  const e = { k: 'pin_' + base.replace(/[^a-z0-9]+/gi, '_').slice(0, 40), id: base, kind, media: 'any', censor: 'none', dialect: kind === 'nai' ? 'booru' : 'natural', cost: '-', i2i: kind,
+    note: 'Owner-pinned model' + (label ? ' (' + label + ')' : ''), pinnedAdHoc: true };
+  CATALOG.push(e); reindex(); return e;
+}
+// "NAI로 / 노벨AI로 / novelai" in the instruction = the owner explicitly wants NAI V5.
+export const wantsNAI = (t) => /(^|[^a-z])nai([^a-z]|$)|노벨\s*(ai|에이아이)|novel\s*ai/i.test(String(t || ''));
 const ADULT_OK = new Set(['none', 'low']);
 export function availableModels(keys, adult) {
-  return CATALOG.filter((m) => (m.kind === 'handoff' || hasKey(m.id.split(':')[0], keys)) && (!adult || ADULT_OK.has(m.censor)));
+  return CATALOG.filter((m) => !m.pinnedAdHoc && (m.kind === 'handoff' || hasKey(m.id.split(':')[0], keys)) && (!adult || ADULT_OK.has(m.censor)));
 }
 
 // ---------- personas ----------
@@ -212,7 +225,7 @@ export async function directAuteur(img, instruction, keys, { adult = false, pers
   if (mentionsMinor(instruction)) throw new MinorRefusal();
   const models = availableModels(keys, adult);
   if (!models.length) throw new Error('쓸 수 있는 그림 모델 키가 없어요');
-  const pinned = pinnedId ? catalogEntry(pinnedId) : null; // owner's manual pick wins (even if censored — his call)
+  const pinned = pinnedId ? pinEntry(pinnedId) : null; // owner's manual pick wins (even if censored — his call)
   const list = pinned && !models.includes(pinned) ? [...models, pinned] : models;
   const sys = SYS(adult, list, pinned, persona, freeFirst);
   const skipped = []; let spec = null, vision = null, last;

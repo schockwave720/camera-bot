@@ -1,5 +1,5 @@
-// 카메라 봇 service worker (v9): offline shell + Web Share Target receiver.
-const CACHE = 'camera-bot-v9';
+// 카메라 봇 service worker (v10): offline shell + Web Share Target receiver.
+const CACHE = 'camera-bot-v10';
 const SHELL = ['./', './index.html', './app.js', './providers.js', './director.js', './auteur.js', './catalog.js', './models.json', './keys.enc.js', './style.css', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

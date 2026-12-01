@@ -369,14 +369,25 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
         director_reference_information_extracted: [1],
       });
     }
+    // Owner rule: NAI = nai-diffusion-5-full ONLY. Verify the model field right before sending.
+    const body = { input: tags, model: NAI_MODEL, action: txt ? 'generate' : 'img2img', parameters: params };
+    if (body.model !== 'nai-diffusion-5-full' || model.split('#')[0] !== 'nai-diffusion-5-full') throw new Error('NAI 모델 필드가 nai-diffusion-5-full이 아님 (' + body.model + ') — 보내지 않았어요');
+    opt.onSend?.({ model: body.model, action: body.action, reference: !!ref, width: params.width, height: params.height });
     const r = await fetch('https://image.novelai.net/ai/generate-image', {
       method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/zip' },
-      body: JSON.stringify({ input: tags, model: 'nai-diffusion-5-full', action: txt ? 'generate' : 'img2img', parameters: params }),
+      body: JSON.stringify(body),
     });
-    if (!r.ok) throw new Error('NovelAI HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    if (!r.ok) {
+      const t = await r.text(); let msg = t;
+      try { const j = JSON.parse(t); msg = j.message || j.error || t; } catch { /* plain text */ }
+      throw new Error(`NovelAI V5 HTTP ${r.status}: ${String(msg).replace(/\s+/g, ' ').slice(0, 160)}`);
+    }
     const png = await unzipFirst(new Uint8Array(await r.arrayBuffer()));
-    return { blob: new Blob([png], { type: 'image/png' }), model: modelId };
+    // The PNG carries NovelAI's own tEXt "Source" (e.g. "NovelAI Diffusion V5 81E2A1BD") — proof of which model drew it.
+    const source = pngText(png).Source || '';
+    if (source && !/Diffusion V5\b/.test(source)) throw new Error('NovelAI 응답 모델이 V5가 아님: ' + source);
+    return { blob: new Blob([png], { type: 'image/png' }), model: modelId, naiSource: source || '(메타데이터 없음)', naiAction: body.action, naiReference: !!ref };
   }
   if (prov === 'runpod') {
     const ep = (keys.runpodEndpoint || '').trim();
@@ -613,6 +624,18 @@ async function poll(fn, done, fail, signal, ms, max) {
     await new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('취소됨')); }, { once: true }); });
   }
   throw new Error('시간 초과');
+}
+export const NAI_MODEL = 'nai-diffusion-5-full';
+// Minimal PNG tEXt reader (keyword → text).
+export function pngText(u8) {
+  const out = {}; const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); let i = 8;
+  while (i + 8 <= u8.length) {
+    const len = dv.getUint32(i); const type = String.fromCharCode(u8[i + 4], u8[i + 5], u8[i + 6], u8[i + 7]);
+    if (type === 'tEXt') { const d = u8.subarray(i + 8, i + 8 + len); const z = d.indexOf(0); if (z > 0) out[new TextDecoder('latin1').decode(d.subarray(0, z))] = new TextDecoder().decode(d.subarray(z + 1)); }
+    if (type === 'IEND' || type === 'IDAT' && Object.keys(out).length > 3) break;
+    i += 12 + len;
+  }
+  return out;
 }
 export function b64ToBlob(b64, type) {
   const bin = atob(b64); const u = new Uint8Array(bin.length);

@@ -78,3 +78,7 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 .mem-chips button{font-size:13px;padding:5px 10px;border-radius:16px;background:#2b2440}.mem-chips button .x{margin-left:6px;color:#ff9b9b}
 .crit-box{margin-top:10px;background:#161922;border-radius:12px;padding:10px}.crit-choice{font-size:13px;color:var(--acc);margin-bottom:6px;white-space:pre-wrap}
 .crit-text{white-space:pre-wrap;line-height:1.55}#critChips button{font-size:13px;padding:6px 10px;border-radius:16px;margin:6px 6px 0 0}
+
+.fallback{width:100%;margin-top:8px;background:#5a2a00;color:#ffd9a8;border:1px solid #ff9f43}
+.actual-model{font-size:1.15rem;font-weight:700;margin:10px 0;padding:8px 10px;border-radius:10px;background:#12301f;color:#bff5d0}
+.actual-model.warn{background:#4a1d00;color:#ffd0a0;border:1px solid #ff9f43}
