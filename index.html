@@ -71,6 +71,16 @@
       <select id="model" aria-label="모델"></select>
       <button id="btnRefresh" class="icon" aria-label="모델 목록 새로고침">🔄</button>
     </div>
+    <div class="model-row">
+      <select id="civMode" aria-label="Civitai 변형 강도" title="Civitai(SDXL) 모델일 때만: img2img 변형 강도(denoise) 또는 원본 없이 새로 그리기">
+        <option value="auto">⚡ Civitai 변형: 자동 (전략별)</option>
+        <option value="0.4">⚡ Civitai img2img 약하게 (0.4 · 원본 유지)</option>
+        <option value="0.55">⚡ Civitai img2img 보통 (0.55)</option>
+        <option value="0.7">⚡ Civitai img2img 강하게 (0.7)</option>
+        <option value="0.85">⚡ Civitai img2img 아주 강하게 (0.85)</option>
+        <option value="txt2img">⚡ Civitai 새로 그리기 (txt2img · 원본 안 씀)</option>
+      </select>
+    </div>
     <button id="btnGo" class="go" disabled>✨ 변환하기</button>
     <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 디렉터 프롬프트만 짜요 (구독 앱으로 보낼 때)">📝 프롬프트만 짜기 (구독 앱용 · 그림 비용 0)</button>
     <div id="status" class="status" role="status"></div>

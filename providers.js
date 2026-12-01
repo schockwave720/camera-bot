@@ -9,8 +9,22 @@ export const PROVIDERS = {
   openrouter: { label: 'OpenRouter (Gemini image 등)', keyHelp: 'https://openrouter.ai/keys' },
   nai: { label: 'NovelAI V5 Full (애니 img2img)', keyHelp: 'https://novelai.net (Persistent API Token)' },
   runpod: { label: 'RunPod Serverless (ComfyUI/Flux/Qwen 등)', keyHelp: 'https://www.runpod.io/console/user/settings' },
-  civitai: { label: 'Civitai 생성 (Buzz 필요 · 성인 모드 마지막 예비)', keyHelp: 'https://civitai.com/user/account (API Keys)' },
+  civitai: { label: 'Civitai / civitai.red (Buzz · 실사·애니 img2img/txt2img)', keyHelp: 'https://civitai.com/user/account (API Keys) · Buzz 잔액: https://civitai.red/user/buzz-dashboard' },
 };
+
+// ---------- Civitai catalog ----------
+// buzz = whatif cost for 832x1216, 28 steps (yellow Buzz). style = prompt dialect for the model.
+export const CIVITAI_MODELS = {
+  photoAdult: { id: 'civitai:urn:air:sdxl:checkpoint:civitai:573152@3045803', label: '🔞 Civitai 실사 · LUSTIFY! ZENITH V9 (SDXL·NSFW)', tier: 'adult', buzz: 4, dialect: 'natural', media: 'photo',
+    scheduler: 'dpM2MKarras', steps: 30, cfg: 4, clipSkip: 1 },
+  photoPony: { id: 'civitai:urn:air:sdxl:checkpoint:civitai:443821@2884631', label: '🔞 Civitai 실사 Pony · CyberRealistic Pony v18', tier: 'adult', buzz: 6, dialect: 'pony', media: 'photo',
+    scheduler: 'dpM2MKarras', steps: 30, cfg: 5, clipSkip: 2 },
+  anime: { id: 'civitai:urn:air:sdxl:checkpoint:civitai:827184@2883731', label: '🔞 Civitai 애니 · WAI-illustrious v17 (Illustrious)', tier: 'anime', buzz: 4, dialect: 'illustrious', media: 'anime',
+    scheduler: 'eulerA', steps: 28, cfg: 6, clipSkip: 2 },
+  general: { id: 'civitai:urn:air:sdxl:checkpoint:civitai:133005@1759168', label: 'Civitai 범용 · Juggernaut XL Ragnarok (SDXL)', tier: 'hq', buzz: 4, dialect: 'natural', media: 'photo',
+    scheduler: 'dpM2MKarras', steps: 30, cfg: 4.5, clipSkip: 1 },
+};
+for (const m of Object.values(CIVITAI_MODELS)) { m.price = 0; m.civitai = true; }
 
 // Built-in model list (used until the live lists refresh). price = USD per image, approx list price.
 export const DEFAULT_MODELS = [
@@ -34,9 +48,78 @@ export const DEFAULT_MODELS = [
   { id: 'wavespeed:wavespeed-ai/z-image-turbo/image-to-image', label: '🔞 Z-Image Turbo img2img (WaveSpeed·실사)', price: 0.005, tier: 'adult' },
   { id: 'wavespeed:wavespeed-ai/wan-2.2/image-to-image', label: '🔞 Wan 2.2 img2img (WaveSpeed·실사)', price: 0.02, tier: 'adult' },
   { id: 'wavespeed:wavespeed-ai/qwen-image/edit-2511', label: '🔞 Qwen-Image Edit 2511 (WaveSpeed)', price: 0.02, tier: 'adult' },
-  { id: 'civitai:urn:air:sdxl:checkpoint:civitai:133005@357609', label: '🔞 Civitai Juggernaut XL (실사·Buzz)', price: 0, tier: 'adult' },
-  { id: 'civitai:urn:air:sdxl:checkpoint:civitai:257749@290640', label: '🔞 Civitai Pony V6 XL (애니·Buzz)', price: 0, tier: 'adult' },
+  // Civitai (orchestration.civitai.com, Buzz). Verified live 2026-12-01: AIR exists, generates, CORS ok from github.io.
+  ...Object.values(CIVITAI_MODELS),
 ];
+
+
+export const civitaiMeta = (id) => Object.values(CIVITAI_MODELS).find((m) => m.id === id.split('#')[0]) || null;
+const CIV_NEG_SAFE = 'child, children, kid, minor, loli, shota, teen, underage, childlike, petite child body';
+// Build the positive/negative prompt in the model's dialect. src = { prompt, tags, negative, adult }.
+export function civitaiPrompt(meta, { prompt = '', tags = '', negative = '', adult = false } = {}) {
+  const T = (tags || '').replace(/\s+/g, ' ').trim(), P = (prompt || '').replace(/\s+/g, ' ').trim();
+  const extraNeg = negative ? ', ' + negative : '';
+  if (meta.dialect === 'pony') {
+    return { prompt: `score_9, score_8_up, score_7_up, ${adult ? 'rating_explicit' : 'rating_safe'}, photo, realistic, mature female, ` + (T || P) + (T && P ? ', ' + P.slice(0, 300) : ''),
+      negative: 'score_6, score_5, score_4, anime, cartoon, 3d render, lowres, bad anatomy, bad hands, deformed, watermark, text, ' + CIV_NEG_SAFE + extraNeg };
+  }
+  if (meta.dialect === 'illustrious') {
+    return { prompt: (T || P) + (adult && !/mature female/i.test(T) ? ', mature female' : '') + ', masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest' + (adult ? ', nsfw, explicit' : ', sfw'),
+      negative: 'bad quality, worst quality, worst detail, sketch, censored, lowres, bad anatomy, bad hands, extra fingers, watermark, signature, text, ' + CIV_NEG_SAFE + extraNeg };
+  }
+  return { prompt: (P || T) + ', photorealistic, RAW photo, detailed skin texture, sharp focus, high detail',
+    negative: 'cartoon, anime, illustration, painting, cgi, lowres, blurry, bad anatomy, bad hands, deformed, extra limbs, watermark, text, ' + CIV_NEG_SAFE + extraNeg };
+}
+// Pick a Civitai model for a route.
+export function civitaiFor(style, adult) { return style === 'anime' ? CIVITAI_MODELS.anime : adult ? CIVITAI_MODELS.photoAdult : CIVITAI_MODELS.general; }
+const CIV_API = 'https://orchestration.civitai.com/v2/consumer/workflows';
+const CIV_DONE = ['succeeded', 'failed', 'expired', 'canceled'];
+function civErr(e) {
+  const m = String(e?.message || e);
+  if (/insufficientBuzz|insufficient buzz/i.test(m)) return new Error('Civitai Buzz 부족 (insufficientBuzz) — civitai.red에서 Buzz(노란색) 충전 필요');
+  if (/HTTP 401|HTTP 403/.test(m)) return new Error('Civitai 키 오류 (' + m.slice(0, 120) + ') — ⚙️ 설정에서 Civitai API 키 확인');
+  if (/HTTP 429/.test(m)) return new Error('Civitai 요청이 너무 많아요 (429) — 잠시 후 다시');
+  return e;
+}
+// Civitai Orchestrator workflow: textToImage step (+ sourceImage = img2img). Returns { blob, model, buzz, workflowId, mode }.
+async function civitaiRun(modelId, prompt, img, key, opt) {
+  const signal = opt.signal;
+  const meta = civitaiMeta(modelId) || { dialect: 'natural', scheduler: 'eulerA', steps: 28, cfg: 5, clipSkip: 2 };
+  const air = modelId.slice('civitai:'.length).split('#')[0];
+  const adult = !!opt.adult;
+  const txt = opt.civMode === 'txt2img' || opt.naiAction === 'generate';
+  // Minor guard on the positive prompt only (negatives that list "child, teen…" are protective).
+  const pos = [prompt, opt.naiPrompt].join(' ');
+  if (adult && mentionsMinor(pos.replace(/\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|shota|underage)\w*/gi, ''))) throw new MinorRefusal();
+  const pp = civitaiPrompt(meta, { prompt, tags: opt.naiPrompt && opt.naiPrompt !== prompt ? opt.naiPrompt : '', negative: opt.negative, adult });
+  const [w, h] = txt && opt.size ? opt.size : img.width > img.height * 1.15 ? [1216, 832] : img.height > img.width * 1.15 ? [832, 1216] : [1024, 1024];
+  const input = {
+    model: air, prompt: pp.prompt, negativePrompt: pp.negative, scheduler: meta.scheduler, steps: meta.steps, cfgScale: meta.cfg,
+    width: w, height: h, clipSkip: meta.clipSkip, seed: Math.floor(Math.random() * 2 ** 31), outputFormat: 'jpeg', quantity: 1, batchSize: 1,
+  };
+  if (!txt) { input.sourceImage = (await img.resize(w, h, 'image/jpeg')).dataUrl; input.sourceImageDenoiseStrenght = Math.min(0.95, Math.max(0.2, opt.strength ?? 0.6)); }
+  const body = { allowMatureContent: adult, ...(adult ? { currencies: ['yellow'] } : {}), tags: ['camera-bot'], steps: [{ $type: 'textToImage', name: 'gen', input }] };
+  const H = { Authorization: 'Bearer ' + key };
+  let d;
+  try { d = await jpost(CIV_API + '?wait=0', body, H, signal); } catch (e) { throw civErr(e); }
+  if (d.transactions?.insufficientBuzz) throw civErr('insufficientBuzz');
+  const buzz = d.cost?.total ?? null;
+  opt.onProgress?.({ buzz, workflowId: d.id, status: d.status });
+  const t0 = Date.now(), maxMs = opt.timeoutMs || 300000;
+  while (!CIV_DONE.includes(d.status)) {
+    if (Date.now() - t0 > maxMs) throw new Error(`Civitai 시간 초과 (${Math.round(maxMs / 1000)}초, 상태 ${d.status}) — 대기열이 길어요. 잠시 후 다시 해 보세요.`);
+    await new Promise((res, rej) => { const t = setTimeout(res, 2500); signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('취소됨')); }, { once: true }); });
+    try { d = await jget(CIV_API + '/' + encodeURIComponent(d.id), H, signal); } catch (e) { if (signal?.aborted) throw e; if (/HTTP 4\d\d/.test(e.message)) throw civErr(e); }
+    opt.onProgress?.({ buzz, workflowId: d.id, status: d.status, queue: d.steps?.[0]?.queuePosition });
+  }
+  if (d.status !== 'succeeded') throw new Error(`Civitai 생성 실패 (${d.status}) — Buzz는 보통 자동 환불돼요`);
+  const im = d.steps?.[0]?.output?.images?.[0];
+  if (!im) throw new Error('Civitai: 이미지 없음');
+  if (im.blockedReason || im.available === false || !im.url) throw new Error('Civitai blocked: ' + (im.blockedReason || '이미지 차단됨(성인 콘텐츠 감지)') + (adult ? '' : ' → 🔞 무검열 모드로 다시'));
+  const r = await fetch(im.url, { signal });
+  if (!r.ok) throw new Error('Civitai 이미지 받기 실패 HTTP ' + r.status);
+  return { blob: await r.blob(), model: modelId.split('#')[0], buzz, workflowId: d.id, mode: txt ? 'txt2img' : 'img2img ' + input.sourceImageDenoiseStrenght, size: [w, h] };
+}
 
 const noOpenAI = (id) => !/(^|\/)openai\/|gpt-image|gpt-5/i.test(id);
 
@@ -216,27 +299,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     if (!out) throw new Error('RunPod: 출력에서 이미지를 못 찾음 ' + JSON.stringify(r.output).slice(0, 200));
     return out.startsWith('http') ? { url: out, model: modelId } : { blob: dataUrlToBlob(out.startsWith('data:') ? out : 'data:image/png;base64,' + out), model: modelId };
   }
-  if (prov === 'civitai') {
-    // Civitai Orchestration recipe (CORS allows github.io). Needs Buzz on the account.
-    const anime = /257749|pony|illustrious|anime/i.test(model);
-    const [w, h] = img.width > img.height * 1.15 ? [1216, 832] : img.height > img.width * 1.15 ? [832, 1216] : [1024, 1024];
-    const body = {
-      model, prompt: anime ? 'score_9, score_8_up, score_7_up, ' + (opt.naiPrompt || prompt) : prompt,
-      negativePrompt: 'child, minor, loli, lowres, bad anatomy, bad hands, watermark, text, blurry, worst quality',
-      scheduler: 'eulerA', steps: 28, cfgScale: anime ? 6.5 : 5.5, width: w, height: h, clipSkip: 2,
-      seed: Math.floor(Math.random() * 2 ** 31), outputFormat: 'jpeg',
-      sourceImage: (await img.resize(w, h, 'image/jpeg')).dataUrl, sourceImageDenoiseStrenght: opt.strength ?? 0.65,
-    };
-    const H = { Authorization: 'Bearer ' + key };
-    let d;
-    try { d = await jpost('https://orchestration.civitai.com/v2/consumer/recipes/textToImage?allowMatureContent=true', body, H, signal); }
-    catch (e) { if (/insufficientBuzz/.test(e.message)) throw new Error('Civitai Buzz 부족 (insufficientBuzz) — civitai.com에서 Buzz 충전 필요'); throw e; }
-    const im = d.images?.[0];
-    if (!im?.url) throw new Error('Civitai: 이미지 없음 ' + JSON.stringify(d).slice(0, 200));
-    const blob = await poll(async () => { try { const r = await fetch(im.url, { signal }); return r.ok && /image/.test(r.headers.get('content-type') || '') ? await r.blob() : null; } catch (e) { if (signal?.aborted) throw e; return null; } },
-      (x) => !!x, () => false, signal, 3000, 100);
-    return { blob, model: modelId };
-  }
+  if (prov === 'civitai') return civitaiRun(modelId, prompt, img, key, opt);
   throw new Error('알 수 없는 모델: ' + modelId);
 }
 
@@ -366,8 +429,9 @@ export function adultChain(style, keys) {
   const ws = ['wavespeed:wavespeed-ai/z-image-turbo/image-to-image', 'wavespeed:wavespeed-ai/qwen-image/edit-2511', 'wavespeed:wavespeed-ai/wan-2.2/image-to-image'];
   const nai = ['nai:nai-diffusion-5-full'];
   const rp = keys.runpod && keys.runpodEndpoint ? ['runpod:endpoint'] : [];
-  const civ = style === 'anime' ? ['civitai:urn:air:sdxl:checkpoint:civitai:257749@290640'] : ['civitai:urn:air:sdxl:checkpoint:civitai:133005@357609'];
-  const order = style === 'anime' ? [...nai, ...ws, ...rp, ...civ] : [...ws, ...rp, ...nai, ...civ];
+  // v7: Civitai has Buzz now → photo: Civitai LUSTIFY img2img first; anime: NAI V5 first, then Civitai WAI-illustrious.
+  const civ = [civitaiFor(style, true).id];
+  const order = style === 'anime' ? [...nai, ...civ, ...ws, ...rp] : [...civ, ...ws, ...rp, ...nai];
   return order.filter((id) => !!keys[id.split(':')[0]]);
 }
 export function extractJSON(t) {

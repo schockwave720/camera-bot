@@ -1,7 +1,7 @@
 // 카메라 봇 v6 — 🎬 디렉터 모드.
 // 1) 그림 분석 → 장면 명세(JSON)  2) 디렉터 LLM이 지시를 명세에 합쳐 새 프롬프트·전략을 짬
 // 3) 전략/그림체에 맞는 그림 모델 체인을 고름. Keys are passed in; nothing here stores or logs them.
-import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS } from './providers.js';
+import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS, civitaiFor } from './providers.js';
 
 export const SPEC_FIELDS = [
   ['subject', '인물/주제'], ['outfit', '복장'], ['pose', '포즈'], ['expression', '표정'], ['composition', '구도'],
@@ -117,6 +117,7 @@ export async function directFromImage(img, instruction, keys, { signal } = {}) {
 // ---------- model routing ----------
 const SAFE_FAST = ['wavespeed:bytedance/seedream-v5.0-flash/edit', 'wavespeed:google/nano-banana-2.1/edit', 'gemini:gemini-3.1-flash-image', 'xai:grok-imagine-image', 'openrouter:google/gemini-3.1-flash-image'];
 const SAFE_HQ = ['wavespeed:bytedance/seedream-v5.5/edit', 'wavespeed:google/nano-banana-pro/edit', 'gemini:gemini-3-pro-image', 'xai:grok-imagine-image-2.0', 'openrouter:google/gemini-3-pro-image'];
+export const CIV_STRENGTH = { edit: 0.5, style: 0.68, reference: 0.78 };
 export const NAI_REF = 'nai:nai-diffusion-5-full#ref';
 export const NAI_I2I_REF = 'nai:nai-diffusion-5-full#i2iref';
 
@@ -129,16 +130,20 @@ export function directorChain(plan, keys, { adult = false, hq = false, sourceMed
     else steps.push({ id: NAI_I2I_REF, kind: 'nai', naiAction: 'img2img', strength: mode === 'style' ? 0.72 : 0.5, naiRef: { type: 'character', strength: 1 } });
   };
   const edits = (list) => list.forEach((id) => steps.push({ id, kind: 'edit' }));
+  // Civitai SDXL img2img (denoise by strategy). v7: first for adult photo, right after NAI for anime, last for safe.
+  const civ = (ad) => steps.push({ id: civitaiFor(anime ? 'anime' : 'photo', ad).id, kind: 'civitai', strength: CIV_STRENGTH[S] ?? 0.65 });
   if (!adult) {
     const L = hq ? SAFE_HQ : SAFE_FAST;
     if (anime) { nai(S === 'reference' ? 'ref' : S === 'style' ? 'style' : 'edit'); edits(L); }
     else edits(L);
+    civ(false);
   } else {
     const zi = (st) => ({ id: 'wavespeed:wavespeed-ai/z-image-turbo/image-to-image', kind: 'img2img', strength: st });
     const wan = (st) => ({ id: 'wavespeed:wavespeed-ai/wan-2.2/image-to-image', kind: 'img2img', strength: st });
     const qwen = { id: 'wavespeed:wavespeed-ai/qwen-image/edit-2511', kind: 'edit' };
-    if (anime) { nai(S === 'reference' ? 'ref' : S === 'style' ? 'style' : 'edit'); steps.push(qwen, zi(0.85)); }
-    else if (S === 'reference') steps.push(qwen, zi(0.9), wan(0.88));
+    if (anime) { nai(S === 'reference' ? 'ref' : S === 'style' ? 'style' : 'edit'); civ(true); steps.push(qwen, zi(0.85)); }
+    else { civ(true); }
+    if (anime) { /* done */ } else if (S === 'reference') steps.push(qwen, zi(0.9), wan(0.88));
     else if (S === 'style') steps.push(zi(0.8), qwen, wan(0.8));
     else steps.push(zi(0.7), qwen, wan(0.7));
     if (!anime) nai(S === 'reference' ? 'ref' : 'edit'); // last resort (anime look)
@@ -150,7 +155,7 @@ export function directorChain(plan, keys, { adult = false, hq = false, sourceMed
 // Final text sent to a given step.
 export function promptFor(step, plan) {
   if (step.kind === 'nai') return plan.nai_tags || plan.prompt;
-  if (step.kind === 'img2img') return plan.prompt;
+  if (step.kind === 'img2img' || step.kind === 'civitai') return plan.prompt;
   if (plan.strategy === 'reference') {
     return 'The attached image is ONLY a character reference: keep this exact person/character identity (same face, facial features, hair, skin tone, body type, distinctive marks). '
       + 'Do NOT copy its composition, camera angle or pose — create a completely new image as described: ' + plan.prompt;

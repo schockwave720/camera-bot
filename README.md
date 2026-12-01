@@ -93,3 +93,20 @@ RunPod 이용약관상 성인 콘텐츠는 금지입니다.
 - **빠른 칩**: 앵글·광원·복장·클로즈업·그림체·색감·노출(밝기)·포즈·배경.
 - **📲 구독 앱으로 보내기**: 📝 프롬프트만 짜기(그림 비용 0) → ChatGPT(`chatgpt.com/?q=`)·Grok(`grok.com/?q=`)·Gemini 앱 열기 + 프롬프트 자동 복사, 📤 사진+프롬프트 공유(Web Share로 앱 선택). OpenAI API는 쓰지 않음. Claude는 그림 생성 기능이 없어 제외.
 - 디렉터 모드: 자동(기본, 의미 있는 지시면 켜짐) / 항상 / 끄기(⚡ v5 빠른 편집).
+
+## v7 — ⚡ Civitai (civitai.red) 정식 경로
+
+- **Civitai Orchestrator** (`orchestration.civitai.com/v2/consumer/workflows`, `textToImage` 스텝)로 **img2img(원본 + 변형 강도)** 와 **txt2img(새로 그리기)** 둘 다 지원. 브라우저 CORS 허용 확인 (github.io 오리진 그대로 반사).
+- 비용: 노란 Buzz(구매분) 사용. 성인 모드는 `currencies: ["yellow"]` + `allowMatureContent: true`. 1장 ≈ 4–6 Buzz (SDXL 832×1216, 30스텝). 결과·상태줄·비용칩(⚡)에 실제 쓴 Buzz 표시.
+- 잔액은 브라우저에서 못 읽음(civitai.com 잔액 API에 CORS 없음) → **civitai.red/user/buzz-dashboard** 에서 확인. Buzz 부족이면 `insufficientBuzz` 한국어 안내 후 다음 모델로.
+- 모델 (2026-12-01 실제 생성 확인):
+  | 용도 | 모델 | AIR |
+  |---|---|---|
+  | 🔞 실사 성인 (기본) | LUSTIFY! ZENITH V9 (SDXL) | `urn:air:sdxl:checkpoint:civitai:573152@3045803` |
+  | 🔞 실사 Pony | CyberRealistic Pony v18 | `urn:air:sdxl:checkpoint:civitai:443821@2884631` |
+  | 애니 (성인/일반) | WAI-illustrious-SDXL v17 | `urn:air:sdxl:checkpoint:civitai:827184@2883731` |
+  | 일반 실사 | Juggernaut XL Ragnarok | `urn:air:sdxl:checkpoint:civitai:133005@1759168` |
+- 프롬프트는 디렉터/무검열 LLM(Hermes 4 405B 등)이 쓴 것을 모델 말투로 바꿔 보냄: Pony = `score_9, score_8_up, …, rating_*` + 태그, Illustrious = 태그 + `masterpiece, best quality, …`, 실사 SDXL = 영어 문장. 네거티브에 미성년 관련 단어 항상 포함.
+- 모델 선택에 Civitai 4종(⚡~Buzz 표시) + **⚡ Civitai 변형** 선택: 자동(전략별 편집 0.5 / 스타일 0.68 / 재창조 0.78) · 0.4 · 0.55 · 0.7 · 0.85 · txt2img.
+- 순서: 🔞 실사 = **Civitai LUSTIFY img2img → Qwen Edit 2511 → Z-Image → Wan 2.2 → (RunPod) → NAI**. 🔞 애니 = NAI V5 → Civitai WAI-illustrious → … 일반 모드는 Seedream 5.0 Flash 기본 그대로, Civitai는 맨 끝 예비. Civitai를 직접 고르면 일반 모드도 디렉터가 영어 프롬프트를 짠 뒤 보냄.
+- 작업 폴링 2.5초 간격, 5분 제한, 실패/차단/키 오류는 한국어 메시지. 미성년 차단은 그대로(지시·원본 분석·최종 프롬프트 모두 검사).

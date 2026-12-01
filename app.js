@@ -1,10 +1,10 @@
 // 카메라 봇 — UI. Keys live in memory after PIN unlock; localStorage holds only AES-GCM ciphertext.
-import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE } from './providers.js';
+import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE, civitaiMeta } from './providers.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
-import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE } from './director.js';
+import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE, CIV_STRENGTH } from './director.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director' };
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director', civMode: 'cb.civMode' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
@@ -414,6 +414,8 @@ function bindUI() {
   $('btnGo').onclick = go;
   $('btnPlanOnly').onclick = () => go({ planOnly: true });
   $('btnRegen').onclick = regen;
+  $('civMode').value = ls(LS.civMode, 'auto');
+  $('civMode').onchange = () => lsSet(LS.civMode, $('civMode').value);
   $('directorMode').value = ls(LS.director, 'auto');
   $('directorMode').onchange = () => lsSet(LS.director, $('directorMode').value);
   $('btnSubShare').onclick = subShare;
@@ -480,7 +482,7 @@ function renderModels() {
   for (const m of [...DEFAULT_MODELS, ...models]) {
     const p = m.id.split(':')[0];
     if (seen.has(m.id) || !keys[p] || (p === 'runpod' && !keys.runpodEndpoint)) continue;
-    seen.add(m.id); add(m.id, (m.label || m.id) + (m.price ? ` · ~$${(+m.price).toFixed(3)}` : ''));
+    seen.add(m.id); add(m.id, (m.label || m.id) + (m.price ? ` · ~$${(+m.price).toFixed(3)}` : '') + (m.buzz ? ` · ⚡~${m.buzz} Buzz` : ''));
   }
   sel.value = [...sel.options].some((o) => o.value === prev) ? prev : 'auto';
 }
@@ -591,17 +593,34 @@ async function looksBlank(blob) {
     return mean < 10 && sd < 6; // all-black = provider safety filter
   } catch { return false; }
 }
-async function runOne(id, prompt, naiPrompt, strength) {
+// Civitai 변형 강도: auto = 전략별 기본값, 숫자 = img2img denoise, txt2img = 원본 없이 새로 그리기.
+function civOpts(id, strength, onLabel) {
+  if (!/^civitai:/.test(id)) return {};
+  const m = $('civMode')?.value || 'auto';
+  const o = { civMode: m === 'txt2img' ? 'txt2img' : 'img2img', onProgress: (p) => { civLive = p; onLabel?.(p); } };
+  if (/^0\.\d+$/.test(m)) o.strength = +m; else o.strength = strength ?? 0.6;
+  return o;
+}
+let civLive = null;
+const civStatusKo = (p) => p ? ` (Civitai ${({ preparing: '모델 준비', scheduled: '대기열', processing: '생성 중', unassigned: '대기' })[p.status] || p.status || ''}${p.buzz != null ? ' · ⚡' + p.buzz + ' Buzz' : ''})` : '';
+async function runOne(id, prompt, naiPrompt, strength, adult) {
   const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
-  const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, single: meta.single, naiPrompt, strength });
+  const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, single: meta.single, naiPrompt, strength, adult, ...civOpts(id, strength) });
   let blob = r.blob;
   if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
   if (blob && await looksBlank(blob)) throw new Error('safety filter: 검은 화면(검열됨)');
   return { ...r, blob, meta };
 }
+async function runOneL(id, prompt, naiPrompt, strength, adult, onLabel) {
+  if (!/^civitai:/.test(id)) return runOne(id, prompt, naiPrompt, strength, adult);
+  const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+  const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, naiPrompt, adult, ...civOpts(id, strength, onLabel) });
+  return { ...r, meta };
+}
 function useDirector(instr, adult) {
   const m = $('directorMode').value;
   if (m === 'on') return true;
+  if (/^civitai:/.test($('model').value) && !adult) return true; // SDXL needs an English prompt → director writes it
   if (m === 'off') return false;
   return wantsDirector(instr, style != null) || (adult && !!instr);
 }
@@ -626,6 +645,7 @@ async function go(opt = {}) {
       label = '🔞 프롬프트 재작성 중 (그림 분석 → 무검열 LLM)…'; setStatus('⏳ ' + label);
       rw = await rewriteAdultPrompt(src, instr, keys, { signal: ctrl.signal, stylePreset: style != null ? STYLES[style][0] : '', wantAnime: /애니|만화|웹툰|일러|지브리|anime|manga|hentai|2d/i.test(instr + ' ' + (style != null ? STYLES[style][0] : '')) });
       prompt = rw.prompt; nai = rw.tags || rw.prompt; strength = rw.style === 'anime' ? 0.72 : 0.75;
+      if (/^civitai:/.test(picked) && civitaiMeta(picked)?.media === 'anime') rw.style = 'anime';
       chain = adultChain(rw.style, keys);
       if (picked !== 'auto') chain = [picked, ...chain.filter((x) => x !== picked)];
     } else {
@@ -637,8 +657,9 @@ async function go(opt = {}) {
     for (const id of chain) {
       const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
       if (cap > 0 && u.usd + (+meta.price || 0) > cap) { lastErr = new Error(`오늘 비용 한도 $${cap} 도달. 설정에서 한도를 바꿀 수 있어요.`); break; }
-      label = `${adult ? '🔞 ' : ''}${meta.label || id} 로 변환 중…`; setStatus('⏳ ' + label);
-      try { r = await runOne(id, prompt, nai, strength); break; }
+      label = `${adult ? '🔞 ' : ''}${meta.label || id} 로 변환 중…`; setStatus('⏳ ' + label); civLive = null;
+      const base = label;
+      try { r = await runOneL(id, prompt, nai, id.startsWith('civitai:') ? (rw?.style === 'anime' ? 0.6 : 0.62) : strength, adult, (p) => { label = base + civStatusKo(p); }); break; }
       catch (e) {
         if (ctrl.signal.aborted) throw e;
         tried.push(`${meta.label || id}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류'}`); lastErr = e;
@@ -648,9 +669,9 @@ async function go(opt = {}) {
     if (!r) throw lastErr || new Error('변환 실패');
     if (result?.objectUrl) URL.revokeObjectURL(result.objectUrl);
     result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt, adult, llm: rw?.llm, vision: rw?.vision, tags: rw?.tags, tried };
-    lastRun = { adult, model: r.model, llm: rw?.llm || null, llmSkipped: rw?.skipped || [], vision: rw?.vision || null, style: rw?.style || null, promptLen: prompt.length, prompt: adult ? prompt : null, tags: rw?.tags || null, tried, secs: secs() };
-    showResult(); addUsage(+r.meta.price || 0);
-    setStatus(`✅ 완료 (${secs()}초)${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
+    lastRun = { adult, model: r.model, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, llm: rw?.llm || null, llmSkipped: rw?.skipped || [], vision: rw?.vision || null, style: rw?.style || null, promptLen: prompt.length, prompt: adult ? prompt : null, tags: rw?.tags || null, tried, secs: secs() };
+    showResult(); addUsage(+r.meta.price || 0, r.buzz);
+    setStatus(`✅ 완료 (${secs()}초)${r.buzz != null ? ` · ⚡${r.buzz} Buzz (${r.mode})` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
     if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr, style: style != null ? STYLES[style][0] : '', before: await thumb(src.blob), after: r.blob });
   } catch (e) {
     lastRun = { adult, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null, tried };
@@ -734,8 +755,8 @@ async function again() { if (result?.blob) { await setSource(result.blob); windo
 
 // ---------- usage ----------
 function usageToday() { const u = ls(LS.usage, {}); const d = new Date().toDateString(); return u.day === d ? u : { day: d, usd: 0, n: 0 }; }
-function addUsage(usd) { const u = usageToday(); u.usd += usd; u.n++; lsSet(LS.usage, u); renderCost(); }
-function renderCost() { const u = usageToday(); $('cost').textContent = `오늘 ${u.n}장 · ~$${u.usd.toFixed(2)}`; }
+function addUsage(usd, buzz) { const u = usageToday(); u.usd += usd; u.n++; if (buzz) u.buzz = (u.buzz || 0) + buzz; lsSet(LS.usage, u); renderCost(); }
+function renderCost() { const u = usageToday(); $('cost').textContent = `오늘 ${u.n}장 · ~$${u.usd.toFixed(2)}` + (u.buzz ? ` · ⚡${u.buzz}` : ''); $('cost').title = '오늘 예상 비용' + (u.buzz ? ` · Civitai Buzz ${u.buzz} 사용 (잔액은 civitai.red에서 확인)` : ''); }
 
 // ---------- settings ----------
 function openSettings() {
@@ -874,12 +895,14 @@ function renderChips() {
   });
 }
 function stepMeta(id) { return [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {}; }
-async function runStep(step, plan) {
+async function runStep(step, plan, onLabel) {
   const id = step.id.split('#')[0];
   const meta = stepMeta(id);
+  const civ = step.kind === 'civitai' || /^civitai:/.test(id);
   const r = await transform(id, promptFor(step, plan), src, keys, {
     signal: ctrl.signal, single: meta.single, naiPrompt: plan.nai_tags || plan.prompt, strength: step.strength,
-    naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' ? plan.negative : undefined,
+    naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' || civ ? plan.negative : undefined,
+    adult: !!dir?.adult, ...(civ ? civOpts(id, step.strength, onLabel) : {}),
   });
   let blob = r.blob;
   if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
@@ -889,7 +912,7 @@ async function runStep(step, plan) {
 function stepLabel(step) {
   if (step.id.includes('#ref')) return 'NAI V5 캐릭터 레퍼런스 재창조';
   if (step.id.includes('#i2iref')) return 'NAI V5 img2img + 캐릭터 레퍼런스';
-  return stepMeta(step.id).label || step.id;
+  const m = stepMeta(step.id); return (m.label || step.id) + (m.civitai ? ` (${($('civMode')?.value === 'txt2img') ? 'txt2img' : 'img2img'})` : '');
 }
 async function goDirector(opt = {}) {
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요.', true); return; }
@@ -936,24 +959,24 @@ async function generateFromPlan(t0, setLabel) {
   const hq = HQ_RE2.test(dir.instr || '');
   let chain = directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
   const picked = $('model').value;
-  if (picked !== 'auto') chain = [{ id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
+  if (picked !== 'auto') chain = [/^civitai:/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
   if (!chain.length) throw new Error('사용할 수 있는 키가 없어요.');
   const u = usageToday(); const cap = +ls(LS.cap, 3);
   const tried = []; let r = null, lastErr = null;
   for (const step of chain) {
     const meta = stepMeta(step.id.split('#')[0]);
     if (cap > 0 && u.usd + (+meta.price || 0) > cap) { lastErr = new Error(`오늘 비용 한도 $${cap} 도달.`); break; }
-    setLabel(`${adult ? '🔞' : ''}🎬 ${stepLabel(step)} 로 생성 중…`); setStatus('⏳ ' + stepLabel(step));
-    try { r = await runStep(step, plan); break; }
+    const base = `${adult ? '🔞' : ''}🎬 ${stepLabel(step)} 로 생성 중…`; setLabel(base); setStatus('⏳ ' + stepLabel(step));
+    try { r = await runStep(step, plan, (p) => setLabel(base + civStatusKo(p))); break; }
     catch (e) { if (ctrl.signal.aborted) throw e; tried.push(`${stepLabel(step)}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류 ' + String(e.message).slice(0, 60)}`); lastErr = e; }
   }
   if (!r) throw lastErr || new Error('생성 실패');
   if (result?.objectUrl) URL.revokeObjectURL(result.objectUrl);
   result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt: plan.prompt, adult, llm: dir.director, tried, director: true };
-  lastRun = { adult, director: true, model: r.model, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
-  showResult(); addUsage(+r.meta.price || 0);
-  $('dirMeta').textContent = `그림 모델: ${r.model} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
-  setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
+  lastRun = { adult, director: true, model: r.model, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
+  showResult(); addUsage(+r.meta.price || 0, r.buzz);
+  $('dirMeta').textContent = `그림 모델: ${r.model}${r.buzz != null ? ` · ⚡${r.buzz} Buzz · ${r.mode}` : ''} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
+  setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${r.buzz != null ? ` · ⚡${r.buzz} Buzz` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
   if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr: dir.instr, style: '🎬', before: await thumb(src.blob), after: r.blob });
 }
 const STRAT_KO = { reference: '레퍼런스 재창조', edit: '편집', style: '스타일 변환' };
