@@ -90,3 +90,13 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 .advanced[open]>summary{margin-bottom:8px}
 .uncensor{width:100%;margin-top:8px;background:#3a1030;color:#ffc9ef;border:1px solid #ff5fc8}
 .dir-idea{margin:8px 0;padding:8px 10px;border-radius:10px;background:#1d1a10;color:#ffe9a8;font-size:14px}
+/* v12: calm result — image, one line, three buttons; everything else under 자세히 */
+.result-img { display: block; width: 100%; max-height: 78vh; object-fit: contain; border-radius: 12px; background: #000; }
+.res-line { margin: 8px 2px 4px; font-size: 14px; color: #c9d1e0; text-align: center; }
+.res-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.res-btns button { padding: 12px 6px; font-size: 15px; }
+details.more > summary { cursor: pointer; font-size: 14px; color: #9aa4b8; padding: 4px 2px; }
+details.more[open] > summary { margin-bottom: 8px; }
+.dir-box { margin-top: 12px; border-top: 1px solid #2a2f3a; padding-top: 8px; }
+.check.mini { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+summary .meta { display: inline; }

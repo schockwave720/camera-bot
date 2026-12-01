@@ -51,10 +51,13 @@
     <button id="btnGo" class="go" disabled>✨ 그리기</button>
     <button id="btnFallback" type="button" class="fallback" hidden>🔁 다른 모델로 대신 그리기</button>
     <button id="btnUncensor" type="button" class="uncensor" hidden>🔓 무검열 모델로 다시</button>
-    <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 감독이 ChatGPT·Gemini(Nano Banana)·Grok Imagine용 프롬프트를 각각 짜요">📲 구독 앱용 프롬프트만 (ChatGPT · Nano Banana · Grok · 비용 0)</button>
     <div id="status" class="status" role="status"></div>
     <details id="advanced" class="advanced">
-      <summary>⚙️ 고급 — 모델 고정 · 무검열 · 페르소나 · 그림체 · 강도</summary>
+      <summary>⚙️ 고급</summary>
+      <label class="check mini"><input type="checkbox" id="deepThink"> 🧠 깊게 생각하기 (아이디어 3개 + 앱별 프롬프트 · 느림 30~60초 더)</label>
+      <label class="check mini"><input type="checkbox" id="critOn"> 💬 감독 논평 받기 (그림이 나온 뒤 따로 · 기다리지 않음)</label>
+      <label class="check mini"><input type="checkbox" id="hqOn"> 💎 고퀄 (스텝 수 최대 · 조금 느림)</label>
+      <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 감독이 ChatGPT·Gemini(Nano Banana)·Grok Imagine용 프롬프트를 각각 짜요">📲 구독 앱용 프롬프트만 (ChatGPT · Nano Banana · Grok · 비용 0)</button>
       <div id="styles" class="styles"></div>
       <div id="chips" class="chips" aria-label="빠른 변경"></div>
       <div id="chipOpts" class="chip-opts" hidden></div>
@@ -111,14 +114,24 @@
 
   <section id="result" class="card" hidden>
     <div id="actualModel" class="actual-model" hidden></div>
+    <img id="imgAfter" class="result-img" alt="결과">
+    <div id="resLine" class="res-line"></div>
+    <div class="row res-btns">
+      <button id="btnRetry" type="button">🔁 다시</button>
+      <button id="btnTweak" type="button">✏️ 수정 지시</button>
+      <button id="btnShare" type="button">💾 저장·공유</button>
+    </div>
+  </section>
+
+  <details id="more" class="card more" hidden>
+    <summary>자세히 <span class="meta">(감독 시트 · 프롬프트 · 전후 비교 · 구독 앱)</span></summary>
     <div class="compare" id="compare">
-      <img id="imgAfter" alt="결과">
+      <img id="imgCmp" alt="결과">
       <div class="after-wrap" id="beforeWrap"><img id="imgBefore" alt="원본"></div>
       <span class="tag l">원본</span><span class="tag r">결과</span>
       <input id="slider" type="range" min="0" max="100" value="0" aria-label="전후 비교">
     </div>
     <div class="row">
-      <button id="btnShare">📤 공유</button>
       <button id="btnSave">💾 저장</button>
       <button id="btnAgain">🔁 이 결과로 더</button>
     </div>
@@ -130,9 +143,7 @@
     </div>
     <div id="resMeta" class="meta"></div>
     <details id="resPromptBox" hidden><summary>재작성된 프롬프트 보기</summary><pre id="resPrompt" class="meta"></pre></details>
-  </section>
-
-  <section id="dirBox" class="card" hidden>
+  <div id="dirBox" class="dir-box" hidden>
     <h3>🎬 디렉터 시트</h3>
     <div id="dirSummary" class="dir-summary"></div>
     <div id="dirIdea" class="dir-idea" hidden></div>
@@ -164,7 +175,8 @@
       <button id="btnSubCopy">📋 프롬프트 복사</button>
     </div>
     <button id="btnSubUncensor" type="button" class="uncensor">🔓 앱이 거절했나요? 같은 구상으로 무검열 모델로 다시</button>
-  </section>
+  </div>
+  </details>
 </main>
 
 <div id="cam" class="overlay" hidden>

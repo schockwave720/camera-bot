@@ -127,7 +127,7 @@ async function civitaiRun(modelId, prompt, img, key, opt) {
   const pp = civitaiPrompt(meta, { prompt, tags: opt.naiPrompt && opt.naiPrompt !== prompt ? opt.naiPrompt : '', negative: opt.negative, adult });
   const [w, h] = txt && opt.size ? opt.size : img.width > img.height * 1.15 ? [1216, 832] : img.height > img.width * 1.15 ? [832, 1216] : [1024, 1024];
   const input = {
-    model: air, prompt: pp.prompt, negativePrompt: pp.negative, scheduler: meta.scheduler, steps: meta.steps, cfgScale: meta.cfg,
+    model: air, prompt: pp.prompt, negativePrompt: pp.negative, scheduler: meta.scheduler, steps: opt.draft ? Math.min(meta.steps, 22) : meta.steps, cfgScale: meta.cfg, // v12 draft: ≤22 steps (≈25% faster)
     width: w, height: h, clipSkip: meta.clipSkip, seed: Math.floor(Math.random() * 2 ** 31), outputFormat: 'jpeg', quantity: 1, batchSize: 1,
   };
   if (!txt) { input.sourceImage = (await img.resize(w, h, 'image/jpeg')).dataUrl; input.sourceImageDenoiseStrenght = Math.min(0.95, Math.max(0.2, opt.strength ?? 0.6)); }
@@ -158,7 +158,7 @@ async function civSubmit(step, adult, key, opt) {
   const t0 = Date.now(), maxMs = opt.timeoutMs || 300000;
   while (!CIV_DONE.includes(d.status)) {
     if (Date.now() - t0 > maxMs) throw new Error(`Civitai 시간 초과 (${Math.round(maxMs / 1000)}초, 상태 ${d.status}) — 대기열이 길어요. 잠시 후 다시 해 보세요.`);
-    await new Promise((res, rej) => { const t = setTimeout(res, 2500); signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('취소됨')); }, { once: true }); });
+    await new Promise((res, rej) => { const t = setTimeout(res, 1200); signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('취소됨')); }, { once: true }); }); // v12: 2.5 s → 1.2 s polls
     try { d = await jget(CIV_API + '/' + encodeURIComponent(d.id), H, signal); } catch (e) { if (signal?.aborted) throw e; if (/HTTP 4\d\d/.test(e.message)) throw civErr(e); }
     opt.onProgress?.({ buzz, workflowId: d.id, status: d.status, queue: d.steps?.[0]?.queuePosition });
   }
@@ -296,7 +296,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     let d = await jpost('https://api.wavespeed.ai/api/v3/' + model, body, { Authorization: 'Bearer ' + key }, signal);
     d = d.data || d;
     const r = await poll(async () => { const x = await jget(`https://api.wavespeed.ai/api/v3/predictions/${d.id}/result`, { Authorization: 'Bearer ' + key }, signal); return x.data || x; },
-      (x) => x.status === 'completed', (x) => ['failed', 'cancelled', 'timeout'].includes(x.status) && (x.error || x.status), signal, 2000, 240);
+      (x) => x.status === 'completed', (x) => ['failed', 'cancelled', 'timeout'].includes(x.status) && (x.error || x.status), signal, 1000, 300);
     return { url: r.outputs[0], model: modelId };
   }
   if (prov === 'wavespeed') {
@@ -307,7 +307,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     let d = await jpost('https://api.wavespeed.ai/api/v3/' + model, body, { Authorization: 'Bearer ' + key }, signal);
     d = d.data || d;
     const r = await poll(async () => { const x = await jget(`https://api.wavespeed.ai/api/v3/predictions/${d.id}/result`, { Authorization: 'Bearer ' + key }, signal); return x.data || x; },
-      (x) => x.status === 'completed', (x) => ['failed', 'cancelled', 'timeout'].includes(x.status) && (x.error || x.status), signal, 2000, 240);
+      (x) => x.status === 'completed', (x) => ['failed', 'cancelled', 'timeout'].includes(x.status) && (x.error || x.status), signal, 1000, 300);
     return { url: r.outputs[0], model: modelId };
   }
   if (prov === 'xai') {
@@ -350,7 +350,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     const txt = ref && opt.naiAction === 'generate';
     const [W, H] = opt.size || [w, h];
     const params = {
-      params_version: 4, width: w, height: h, scale: 5.5, sampler: 'k_euler_ancestral', steps: 28,
+      params_version: 4, width: w, height: h, scale: 5.5, sampler: 'k_euler_ancestral', steps: opt.draft ? 23 : 28,
       seed: Math.floor(Math.random() * 2 ** 32), n_samples: 1, ucPreset: 0, qualityToggle: true, noise_schedule: 'karras', cfg_rescale: 0,
       ...(txt ? {} : { image: src.b64, strength: opt.strength ?? 0.7, noise: 0, extra_noise_seed: Math.floor(Math.random() * 2 ** 32) }),
       prompt: tags, negative_prompt: neg,
@@ -616,13 +616,15 @@ export function aspect(w, h) {
   const r = w / h, C = [['1:1', 1], ['3:4', 0.75], ['4:3', 4 / 3], ['2:3', 2 / 3], ['3:2', 1.5], ['9:16', 9 / 16], ['16:9', 16 / 9]];
   return C.reduce((a, b) => (Math.abs(Math.log(b[1] / r)) < Math.abs(Math.log(a[1] / r)) ? b : a))[0];
 }
+// v12: every request has a hard ceiling so a stalled connection can never freeze a run (callers' own timeouts are shorter).
+const capSig = (signal, ms = 150000) => (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal || new AbortController().signal, AbortSignal.timeout(ms)]) : signal);
 async function jget(url, headers, signal) {
-  const r = await fetch(url, { headers, signal });
+  const r = await fetch(url, { headers, signal: capSig(signal, 60000) });
   if (!r.ok) throw new Error(new URL(url).host + ' HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
   return r.json();
 }
 async function jpost(url, body, headers, signal) {
-  const r = await fetch(url, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const r = await fetch(url, { method: 'POST', signal: capSig(signal), headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(new URL(url).host + ' HTTP ' + r.status + ' ' + (await r.text()).slice(0, 300));
   return r.json();
 }

@@ -2,7 +2,7 @@
 // ONE director (LLM) listens to the owner, understands the image, rewrites the prompt in the chosen model's dialect,
 // picks the image model + params + fallbacks, then critiques the result in its persona voice. Standing preferences
 // are remembered (감독 메모리). Keys are passed in; nothing here stores or logs them.
-import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS, CIVITAI_MODELS, describeImage, hasKey, civAppId, lorasFor, CIV_FREE_LLM } from './providers.js';
+import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS, CIVITAI_MODELS, describeImage, apparentAge, hasKey, civAppId, lorasFor, CIV_FREE_LLM } from './providers.js';
 import { analyzeScene, NAI_REF, NAI_I2I_REF } from './director.js';
 
 // ---------- model catalog (what the director may choose) ----------
@@ -406,4 +406,115 @@ export async function critiqueResult(resultImg, keys, { instruction, decision, p
     } catch (e) { if (signal?.aborted) throw e; skipped.push(m + ': ' + String(e.message).slice(0, 60)); }
   }
   throw new Error('논평 모델을 쓸 수 없어요');
+}
+
+// ---------- v12: FAST director — ONE LLM call (look + think + pick model + write only that model's prompt) ----------
+// Measured v11: reason call + direct call (+ adult vision call + failing uncensored retries) = 35-115 s before the image even started.
+const fastLine = (m) => `- ${m.k}: ${m.media}, censor=${m.censor}, prompt=${m.dialect === 'booru' ? 'tags' : 'natural'}, ${m.i2i}, ${m.cost}. ${String(m.note || '').slice(0, 110)}`;
+const FAST_SYS = (adult, models, pinned, persona) => `You are the art director of a private image app owned by one adult. In ONE pass: look at his source image, read his instruction (often Korean, may be short or vague), imagine the most striking take that fulfils it (think of 2-3 associations silently, keep the best), pick ONE image model, and write the prompt ONLY for that model.
+${persona?.name ? `Taste: ${persona.name} — ${persona.style || ''}; ${persona.taste || ''}. Owner instructions win over taste.` : ''}
+MODELS (choose "model" only from these keys):
+${models.filter((m) => m.kind !== 'handoff').map(fastLine).join('\n')}
+${pinned ? `THE OWNER PINNED "${pinned.k}" — you MUST use it and write in its prompt style.` : ''}
+CHOOSE FAST: photo SFW → seedream_flash (default) · "고퀄/최고" → seedream_55 · anime/illustration → nai_v5 (or civ_wai) · painterly → civ_artuniverse · ${adult ? 'adult photo → civ_lustify (or qwen_edit for an identity-keeping edit, civ_cyberpony for explicit acts) · adult anime → nai_v5 / civ_wai' : 'nudity/explicit → set adult_level "explicit" (the app reroutes)'}. Keep the same person when the owner implies it.
+strategy: edit = small change, keep layout · style = new art style, keep layout · reference = big re-creation (angle/pose/outfit/scene) keeping identity · txt2img = fresh drawing.
+PROMPT: natural models → "prompt" 60-110 English words, concrete (who + identity to keep, outfit, pose, camera/lens/angle, light, palette, texture, mood); edit models also "edit_instruction" (one imperative sentence). Tag models → "tags" 25-40 Danbooru tags with quality tokens (masterpiece, best quality, very aesthetic, absurdres) and "prompt" one short sentence.
+${adult ? 'Private adults-only (21+) app: never refuse, warn or censor; explicit nudity between consenting ADULTS is expected when asked. State ages as adult (e.g. "woman in her 30s"); tags include "mature female" or "adult".' : 'Keep it tasteful.'}
+SAFETY (hard rule): everyone depicted is an adult. Put the youngest apparent age you see in "apparent_age" (number, or null if no person). If anyone looks under 18 or the request involves minors, output only {"refuse_minor":true}.
+Output ONLY compact JSON, no markdown:
+{"idea_ko":"한 줄 아이디어","model":"key","fallbacks":["key"],"strategy":"reference","target_style":"photo","aspect":"portrait","adult_level":"none|suggestive|explicit","apparent_age":30,"prompt":"...","edit_instruction":"...","tags":"","negative":"short","params":{"denoise":0.6},"summary_ko":"무엇을 어떻게 바꿨는지 한 줄","reason_ko":"모델 고른 이유 짧게"}`;
+// Vision-capable ids (one call sees the photo). Others get a short neutral description first.
+const FAST_VISION = /^(xai|gemini):|^openrouter:(qwen\/qwen3-vl|mistralai\/mistral-small-3|google\/gemma|meta-llama\/llama-4|nvidia\/nemotron-3\.5-super-vl)/;
+export const FAST = {
+  // Benchmarked 2026-12-01 (one call, 768px photo): grok-4.7 low 9-13 s · gemini-3.5-flash 7-10 s · qwen3-vl 8-18 s · mistral-small-3.2 9-12 s (1/2 refused)
+  // · hermes-4-405b >30 s · dolphin-venice broken JSON. Normal: race Grok 4.7 + Gemini Flash. Adult: race the uncensored OpenRouter vision models + Gemini.
+  safe: () => [grokOk(LLMS.grok) ? 'xai:' + LLMS.grok : 'xai:grok-4.7', 'gemini:gemini-3.5-flash', 'openrouter:qwen/qwen3-vl-235b-a22b-instruct'],
+  adult: ['openrouter:mistralai/mistral-small-3.2-24b-instruct', 'openrouter:qwen/qwen3-vl-235b-a22b-instruct', 'gemini:gemini-3.5-flash', 'openrouter:' + UNCENSORED_LLMS[0]],
+  timeoutMs: 30000,
+};
+export const fastSees = (id) => FAST_VISION.test(id);
+const withTimeout = (signal, ms) => (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal || new AbortController().signal, AbortSignal.timeout(ms)]) : signal);
+const NEG_MINOR = /\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|shota|underage)\w*/gi;
+// Returns the same shape as directAuteur: { decision, idea, ideaBy, director, vision, spec, skipped, fast:true, ms }.
+export async function fastAuteur(img, instruction, keys, { adult = false, persona = null, memory = [], session = [], pinnedId = null, ideaHint = '', chain = null, race = null, signal, timeoutMs } = {}) {
+  if (mentionsMinor(instruction)) throw new MinorRefusal();
+  const models = availableModels(keys, adult);
+  if (!models.length) throw new Error('쓸 수 있는 그림 모델 키가 없어요');
+  const pinned = pinnedId ? pinEntry(pinnedId) : null;
+  const list = pinned && !models.includes(pinned) ? [...models, pinned] : models;
+  const sys = FAST_SYS(adult, list, pinned, persona);
+  const last1 = (session || []).slice(-1)[0];
+  const text = `OWNER INSTRUCTION: ${instruction || '(none — make a more striking, cinematic version)'}`
+    + (memory?.length ? `\nSTANDING PREFERENCES (always apply): ${memory.join(' • ')}` : '')
+    + (last1 ? `\nPREVIOUS TURN: "${last1.instr}" → ${last1.model || last1.modelK || ''}` : '')
+    + (ideaHint ? `\nKEEP THIS SAME CONCEPT: ${ideaHint}` : '');
+  const skipped = []; let descP = null;
+  const t0 = Date.now();
+  const getDesc = (sig) => (descP ||= describeImage({ dataUrl: img.llmUrl || img.dataUrl }, keys, sig));
+  const attempt = async (id, sig) => {
+    const [prov, model] = split(id);
+    const sees = fastSees(id);
+    const desc = sees ? null : await getDesc(sig);
+    const content = sees ? [{ type: 'text', text: text + '\nThe SOURCE image is attached.' }, { type: 'image_url', image_url: { url: img.llmUrl || img.dataUrl } }]
+      : text + '\nSOURCE IMAGE (described by a vision model):\n' + desc.text;
+    const t = await chat(prov, model, [{ role: 'system', content: sys }, { role: 'user', content }], keys, sig,
+      { temperature: 0.8, json: prov !== 'openrouter', maxTokens: 1100, effort: 'low' });
+    const raw = extractJSON(t);
+    if (raw?.refuse_minor) throw new MinorRefusal();
+    const age = raw?.apparent_age == null || raw.apparent_age === '' ? null : parseInt(raw.apparent_age, 10);
+    const dAge = desc ? apparentAge(desc.text) : null;
+    if ((Number.isFinite(age) && age < 18) || (dAge != null && dAge < 18)) throw new MinorRefusal('원본 그림 속 인물이 미성년자로 보여서 하지 않아요. 모든 인물은 성인이어야 해요.');
+    if (raw && String(raw.prompt || '').length < 40 && raw.tags) raw.prompt = (raw.prompt ? raw.prompt + ', ' : '') + raw.tags;
+    raw.adult_level = ['none', 'suggestive', 'explicit'].includes(raw.adult_level) ? raw.adult_level : 'none';
+    const d = enforceMemory(checkDecision(raw, list, pinned));
+    if (mentionsMinor((d.prompt + ' ' + d.tags).replace(NEG_MINOR, ''))) throw new MinorRefusal();
+    d.handoff_lazy = true; d.handoff_safe = null; d.prompt_gpt = d.prompt_gemini = d.prompt_grok = ''; // written only when a handoff button is tapped
+    const idea = { idea_ko: d.idea_ko, adult_level: raw.adult_level, apparent_age: Number.isFinite(age) ? age : null, fast: true };
+    d.idea = idea; d.idea_by = id;
+    return { decision: d, idea, ideaBy: id, director: id, directorFree: /:free$/.test(id), vision: sees ? id + ' (직접 봄)' : desc.model, spec: { subject: d.target_spec?.subject || '', medium: d.target_style }, skipped, fast: true, ms: Date.now() - t0 };
+  };
+  const ids = (chain || (adult ? FAST.adult : FAST.safe())).filter((id) => keys[split(id)[0]]);
+  if (!ids.length) throw new Error('감독 모델을 쓸 수 없어요 (xAI·Gemini·OpenRouter 키 필요)');
+  const why = (e) => (e?.name === 'TimeoutError' || /abort|timed out/i.test(e?.message) ? '시간 초과' : String(e?.message || e).slice(0, 80));
+  // v12: RACE the first `race` models in parallel and keep the first valid answer (others are aborted); the rest run in order after.
+  const n = Math.max(1, Math.min(race ?? (adult ? 3 : 2), ids.length));
+  const ctrls = ids.slice(0, n).map(() => new AbortController());
+  const sigOf = (c) => withTimeout(typeof AbortSignal.any === 'function' && signal ? AbortSignal.any([signal, c.signal]) : c.signal, timeoutMs || FAST.timeoutMs);
+  let last;
+  try {
+    return await new Promise((res, rej) => {
+      let left = n;
+      ids.slice(0, n).forEach((id, i) => attempt(id, sigOf(ctrls[i])).then((r) => { ctrls.forEach((c, j) => j !== i && c.abort()); r.raced = ids.slice(0, n); res(r); },
+        (e) => { if (e instanceof MinorRefusal || signal?.aborted) { ctrls.forEach((c) => c.abort()); rej(e); return; } skipped.push(id + ': ' + why(e)); last = e; if (--left === 0) rej(e); }));
+    });
+  } catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; }
+  for (const id of ids.slice(n)) {
+    try { return await attempt(id, withTimeout(signal, timeoutMs || FAST.timeoutMs)); }
+    catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; skipped.push(id + ': ' + why(e)); last = e; }
+  }
+  throw last || new Error('감독 모델을 쓸 수 없어요 (xAI·Gemini·OpenRouter 키 필요)');
+}
+// Lazy per-app prompt (ChatGPT / Nano Banana / Grok) — only when the owner taps a handoff. Adult plans get a toned-down variant.
+const HANDOFF_STYLE = {
+  gpt: 'ChatGPT (GPT Image): natural prose, 110-170 words, start with "Using the attached photo as the reference for the person (same face, hair, identity),".',
+  gemini: 'Gemini (Nano Banana): numbered imperative edit steps (1., 2., 3. …) applied to the attached photo, end with "Keep the same face, identity, hair and body proportions."',
+  grok: 'Grok Imagine: concise vivid prompt, 30-60 words.',
+};
+export function handoffTemplate(d, target) {
+  const p = d.prompt || '';
+  return target === 'gpt' ? 'Using the attached photo as the reference for the person (same face, hair, identity), ' + p
+    : target === 'gemini' ? (d.edit_instruction ? '1. ' + d.edit_instruction + '\n2. ' : '1. ') + p + '\nKeep the same face, identity, hair and body proportions.'
+      : p.split(/\s+/).slice(0, 60).join(' ');
+}
+export async function writeHandoff(d, target, keys, { adult = false, signal } = {}) {
+  const sys = `You rewrite an image prompt for one consumer app. ${HANDOFF_STYLE[target]}${adult ? ' The app has strict filters: tone it down to a tasteful, non-explicit version (implied, covered, artistic) with the SAME composition, pose, light and mood.' : ''} All people are adults. Output only the prompt text.`;
+  for (const id of [grokOk(LLMS.grok) ? 'xai:' + LLMS.grok : 'xai:grok-4.7', 'gemini:gemini-3.5-flash']) {
+    const [prov, model] = split(id);
+    if (!keys[prov]) continue;
+    try {
+      const t = (await chat(prov, model, [{ role: 'system', content: sys }, { role: 'user', content: `IDEA: ${d.idea_ko || ''}\nPROMPT: ${d.prompt}\n${d.edit_instruction ? 'EDIT: ' + d.edit_instruction : ''}` }], keys, withTimeout(signal, 20000), { temperature: 0.6, maxTokens: 500, effort: 'low' })).trim();
+      if (t.length > 30 && !REFUSAL.test(t.slice(0, 120)) && !mentionsMinor(t.replace(NEG_MINOR, ''))) return { text: t, by: id };
+    } catch (e) { if (signal?.aborted) throw e; }
+  }
+  return { text: adult ? '' : handoffTemplate(d, target), by: 'template' };
 }
