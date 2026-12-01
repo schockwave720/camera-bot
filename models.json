@@ -1,0 +1,906 @@
+{
+ "generated": "2026-12-01T03:58:03+00:00",
+ "source": "tools/refresh_models.py",
+ "models": [
+  {
+   "k": "civ_lustify",
+   "label": "LUSTIFY! [NSFW checkpoint] · ZENITH (V9)",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 573152,
+   "versionId": 3045803,
+   "version": "ZENITH (V9)",
+   "situations": [
+    "photo_adult",
+    "mature"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "LUSTIFY SDXL — explicit adult photo realism, bodies/skin; img2img",
+   "updated": "2026-07-04T15:47:05.684Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:573152@3045803",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 4
+  },
+  {
+   "k": "civ_biglove",
+   "label": "Big Love · Ultra5",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 897413,
+   "versionId": 2867688,
+   "version": "Ultra5",
+   "situations": [
+    "photo_adult",
+    "asian",
+    "mature"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "Big Love SDXL — very popular NSFW photoreal, glamorous skin, good Asian faces; img2img",
+   "updated": "2026-05-06T18:57:00.646Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:897413@2867688",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 8
+  },
+  {
+   "k": "civ_realfreedom",
+   "label": "0x7 - Realistic Freedom · Omega - SDXL",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 138977,
+   "versionId": 1461059,
+   "version": "Omega - SDXL",
+   "situations": [
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "0x7 Realistic Freedom SDXL — raw amateur-style explicit realism",
+   "updated": "2025-02-25T14:40:26.154Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:138977@1461059",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_cyberpony",
+   "label": "CyberRealistic Pony · v18.0 CoreShift",
+   "kind": "civitai",
+   "base": "Pony",
+   "modelId": 443821,
+   "versionId": 2884631,
+   "version": "v18.0 CoreShift",
+   "situations": [
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "pony",
+   "note": "CyberRealistic Pony — explicit poses/acts via booru tags, realistic",
+   "updated": "2026-05-08T18:32:04.587Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:443821@2884631",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 6
+  },
+  {
+   "k": "civ_catpony",
+   "label": "CatPony · Real-v3.1",
+   "kind": "civitai",
+   "base": "Pony",
+   "modelId": 594973,
+   "versionId": 1569775,
+   "version": "Real-v3.1",
+   "situations": [
+    "semireal",
+    "photo_adult"
+   ],
+   "media": "semireal",
+   "censor": "none",
+   "dialect": "pony",
+   "note": "CatPony Real — 2.5D semi-real Pony, explicit tags",
+   "updated": "2025-03-23T11:54:20.005Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:594973@1569775",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_juggernaut",
+   "label": "Juggernaut XL · Ragnarok",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 133005,
+   "versionId": 1759168,
+   "version": "Ragnarok",
+   "situations": [
+    "photo_sfw",
+    "fashion"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "Juggernaut XL — cinematic SFW photoreal, cheap; img2img",
+   "updated": "2025-05-07T21:02:16.940Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:133005@1759168",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 4
+  },
+  {
+   "k": "civ_artuniverse",
+   "label": "Art Universe · v8.0 SDXL",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 123313,
+   "versionId": 2653358,
+   "version": "v8.0 SDXL",
+   "situations": [
+    "painterly"
+   ],
+   "media": "art",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "Art Universe SDXL — painterly / fine-art / illustration looks",
+   "updated": "2026-02-17T15:46:13.752Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:123313@2653358",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_eventhorizon",
+   "label": "Event Horizon · XL v8.0",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 1645577,
+   "versionId": 3003771,
+   "version": "XL v8.0",
+   "situations": [
+    "fantasy",
+    "painterly"
+   ],
+   "media": "art",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "Event Horizon XL — fantasy, sci-fi, dramatic concept art",
+   "updated": "2026-06-19T09:33:03.133Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1645577@3003771",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 8
+  },
+  {
+   "k": "civ_oneobsession",
+   "label": "One obsession · v25Retro",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 1318945,
+   "versionId": 3463850,
+   "version": "v25Retro",
+   "situations": [
+    "anime_adult"
+   ],
+   "media": "anime",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "One obsession (Illustrious) — top monthly anime checkpoint, NSFW strong",
+   "updated": "2026-11-26T13:14:08.381Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1318945@3463850",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_wai",
+   "label": "WAI-illustrious-SDXL · v17.0",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 827184,
+   "versionId": 2883731,
+   "version": "v17.0",
+   "situations": [
+    "anime_adult",
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "WAI-illustrious — clean modern anime, NSFW capable",
+   "updated": "2026-04-23T13:02:02.382Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:827184@2883731",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 4
+  },
+  {
+   "k": "civ_illustrij",
+   "label": "Illustrij · v21",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 1025051,
+   "versionId": 2728617,
+   "version": "v21",
+   "situations": [
+    "anime_sfw",
+    "semireal"
+   ],
+   "media": "anime",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "Illustrij — polished anime / light 2.5D",
+   "updated": "2026-02-27T22:03:59.270Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1025051@2728617",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_matureritual",
+   "label": "MatureRitual丨熟メス儀式 · v2.0.4",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 994401,
+   "versionId": 2730987,
+   "version": "v2.0.4",
+   "situations": [
+    "mature",
+    "anime_adult"
+   ],
+   "media": "anime",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "MatureRitual — mature / middle-aged women in anime style",
+   "updated": "2026-03-03T13:06:10.568Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:994401@2730987",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_beretreal",
+   "label": "beret mix Real · v12.0",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 1360673,
+   "versionId": 3482805,
+   "version": "v12.0",
+   "situations": [
+    "semireal",
+    "asian"
+   ],
+   "media": "semireal",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "beret mix Real — semi-real 2.5D, East-Asian faces; img2img",
+   "updated": "2026-11-21T15:23:14.475Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1360673@3482805",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "civ_miaomiao",
+   "label": "MiaoMiao RealSkin · CKN_EPS  VE1.0",
+   "kind": "civitai",
+   "base": "NoobAI",
+   "modelId": 2026594,
+   "versionId": 2967105,
+   "version": "CKN_EPS  VE1.0",
+   "situations": [
+    "semireal"
+   ],
+   "media": "semireal",
+   "censor": "none",
+   "dialect": "illustrious",
+   "note": "MiaoMiao RealSkin (NoobAI) — realistic skin on anime base",
+   "updated": "2026-06-06T11:24:48.884Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:2026594@2967105",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "buzz": 3
+  },
+  {
+   "k": "zit_zenith",
+   "label": "Zenith - [Z-Image Turbo] [Photorealistic · 14.0",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2237711,
+   "versionId": 3478659,
+   "version": "14.0",
+   "situations": [
+    "photo_sfw",
+    "fashion"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "Zenith Z-Image Turbo — latest-gen photoreal txt2img, editorial",
+   "updated": "2026-11-18T20:00:37.011Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2237711@3478659",
+   "ops": [
+    "txt2img"
+   ],
+   "buzz": 16
+  },
+  {
+   "k": "zit_cyberrealistic",
+   "label": "CyberRealistic Z-Image Turbo · v10.0",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2218365,
+   "versionId": 3411348,
+   "version": "v10.0",
+   "situations": [
+    "photo_sfw",
+    "mature"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "CyberRealistic Z-Image Turbo — natural realism incl. middle-aged faces, txt2img",
+   "updated": "2026-11-01T18:21:34.123Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2218365@3411348",
+   "ops": [
+    "txt2img"
+   ],
+   "buzz": 9
+  },
+  {
+   "k": "zit_asianutopian",
+   "label": "2127 - Z Image Asian Utopian - Turbo/Bas · v5.0 - R4 - Turbo",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2247533,
+   "versionId": 3476417,
+   "version": "v5.0 - R4 - Turbo",
+   "situations": [
+    "asian",
+    "fashion"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "Asian Utopian Z-Image Turbo — Korean/Asian beauty realism, txt2img",
+   "updated": "2026-11-19T01:59:24.443Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2247533@3476417",
+   "ops": [
+    "txt2img"
+   ],
+   "buzz": 8
+  },
+  {
+   "k": "zit_darkbeast",
+   "label": "DarkBeast 7X | 黑兽 · DarkBlitZ6🟥Beyond",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2242173,
+   "versionId": 2699886,
+   "version": "DarkBlitZ6🟥Beyond",
+   "situations": [
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "DarkBeast Z-Image Turbo — explicit photoreal txt2img",
+   "updated": "2026-02-18T06:49:17.891Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2242173@2699886",
+   "ops": [
+    "txt2img"
+   ],
+   "buzz": 12
+  },
+  {
+   "k": "krea2_fineporn",
+   "label": "FinePorn v7 - Turbo NSFW · V7 FP8",
+   "kind": "civgen",
+   "base": "Krea 2",
+   "modelId": 2762538,
+   "versionId": 3496321,
+   "version": "V7 FP8",
+   "situations": [
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "FinePorn Krea 2 Turbo — explicit high-detail photoreal txt2img",
+   "updated": "2026-11-30T19:41:04.529Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "krea2",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:krea2:checkpoint:civitai:2762538@3496321",
+   "ops": [
+    "txt2img"
+   ],
+   "buzz": 15
+  },
+  {
+   "k": "anima_nova",
+   "label": "Nova Anime AM · v8.0:2B",
+   "kind": "civgen",
+   "base": "Anima",
+   "modelId": 2604424,
+   "versionId": 3496582,
+   "version": "v8.0:2B",
+   "situations": [
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "low",
+   "dialect": "illustrious",
+   "note": "Nova Anime (Anima) — newest anime architecture, img2img variant",
+   "updated": "2026-11-30T22:27:03.901Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "anima"
+   },
+   "diffusionAir": "urn:air:anima:checkpoint:civitai:2604424@3496582",
+   "ops": [
+    "txt2img",
+    "variant"
+   ],
+   "buzz": 15
+  },
+  {
+   "k": "klein9b",
+   "label": "Civitai FLUX.2 Klein 9B (편집·변형)",
+   "kind": "civgen",
+   "base": "Flux.2 Klein 9B",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "flux2Klein",
+    "modelVersion": "9b"
+   },
+   "editGen": {
+    "modelVersion": "4b"
+   },
+   "ops": [
+    "txt2img",
+    "variant",
+    "edit"
+   ],
+   "situations": [
+    "photo_sfw",
+    "fashion",
+    "edit"
+   ],
+   "media": "any",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "FLUX.2 Klein 9B — newest open Flux; strong instruction edits (editImage) and img2img variants; not trained for nudity",
+   "buzz": 20
+  },
+  {
+   "k": "krea2_edit",
+   "label": "Civitai Krea 2 Edit",
+   "kind": "civgen",
+   "base": "Krea 2",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "krea2",
+    "model": "edit"
+   },
+   "ops": [
+    "edit"
+   ],
+   "situations": [
+    "edit",
+    "fashion"
+   ],
+   "media": "any",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "Krea 2 Edit — open-weight instruction edit, keeps identity",
+   "buzz": 20
+  },
+  {
+   "k": "disc_1593793",
+   "label": "Pie - Models 🥧 · Blueberry v2",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 1593793,
+   "versionId": 3494941,
+   "version": "Blueberry v2",
+   "situations": [
+    "anime_adult",
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "low",
+   "dialect": "illustrious",
+   "note": "이번 달 인기 Illustrious 체크포인트 (다운로드 72707)",
+   "updated": "2026-11-29T18:51:29.156Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1593793@3494941",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 3
+  },
+  {
+   "k": "disc_1423866",
+   "label": "KodoraIL · v23.0",
+   "kind": "civitai",
+   "base": "Illustrious",
+   "modelId": 1423866,
+   "versionId": 3483674,
+   "version": "v23.0",
+   "situations": [
+    "anime_adult",
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "low",
+   "dialect": "illustrious",
+   "note": "이번 달 인기 Illustrious 체크포인트 (다운로드 48632)",
+   "updated": "2026-11-22T03:46:04.919Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1423866@3483674",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 3
+  },
+  {
+   "k": "disc_2135695",
+   "label": "UnstableBastard · V14",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2135695,
+   "versionId": 3095862,
+   "version": "V14",
+   "situations": [
+    "photo_sfw",
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "이번 달 인기 ZImageTurbo 체크포인트 (다운로드 18475)",
+   "updated": "2026-07-03T20:41:16.017Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2135695@3095862",
+   "ops": [
+    "txt2img"
+   ],
+   "discovered": true,
+   "buzz": 8
+  },
+  {
+   "k": "disc_2644869",
+   "label": "SoLordZ ZIT/ZIB/Krea2 8steps · ZIT v2.0",
+   "kind": "civgen",
+   "base": "ZImageTurbo",
+   "modelId": 2644869,
+   "versionId": 2988545,
+   "version": "ZIT v2.0",
+   "situations": [
+    "photo_sfw",
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "이번 달 인기 ZImageTurbo 체크포인트 (다운로드 11926)",
+   "updated": "2026-07-14T15:49:41.992Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "zImage",
+    "model": "turbo"
+   },
+   "diffusionAir": "urn:air:zimageturbo:checkpoint:civitai:2644869@2988545",
+   "ops": [
+    "txt2img"
+   ],
+   "discovered": true,
+   "buzz": 8
+  },
+  {
+   "k": "disc_2731187",
+   "label": "Moody Krea 2 Mix - Final 典藏版 (V1-V8 Free · Collector's Edition 典藏版",
+   "kind": "civgen",
+   "base": "Krea 2",
+   "modelId": 2731187,
+   "versionId": 3467842,
+   "version": "Collector's Edition 典藏版",
+   "situations": [
+    "photo_sfw",
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "이번 달 인기 Krea 2 체크포인트 (다운로드 130657)",
+   "updated": "2026-11-13T10:47:13.105Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "krea2",
+    "model": "raw"
+   },
+   "diffusionAir": "urn:air:krea2:checkpoint:civitai:2731187@3467842",
+   "ops": [
+    "txt2img"
+   ],
+   "discovered": true,
+   "buzz": 23
+  },
+  {
+   "k": "disc_2945475",
+   "label": "[BSS] - DesireX - [Krea2] · X4_Amateur",
+   "kind": "civgen",
+   "base": "Krea 2",
+   "modelId": 2945475,
+   "versionId": 3476529,
+   "version": "X4_Amateur",
+   "situations": [
+    "photo_sfw",
+    "photo_adult"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "이번 달 인기 Krea 2 체크포인트 (다운로드 38426)",
+   "updated": "2026-11-17T10:13:59.311Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "krea2",
+    "model": "raw"
+   },
+   "diffusionAir": "urn:air:krea2:checkpoint:civitai:2945475@3476529",
+   "ops": [
+    "txt2img"
+   ],
+   "discovered": true,
+   "buzz": 27
+  },
+  {
+   "k": "disc_2695493",
+   "label": "One obsession_Anima · v5.0",
+   "kind": "civgen",
+   "base": "Anima",
+   "modelId": 2695493,
+   "versionId": 3443487,
+   "version": "v5.0",
+   "situations": [
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "low",
+   "dialect": "illustrious",
+   "note": "이번 달 인기 Anima 체크포인트 (다운로드 53787)",
+   "updated": "2026-11-01T11:03:07.890Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "anima"
+   },
+   "diffusionAir": "urn:air:anima:checkpoint:civitai:2695493@3443487",
+   "ops": [
+    "txt2img",
+    "variant"
+   ],
+   "discovered": true,
+   "buzz": 12
+  },
+  {
+   "k": "disc_2426265",
+   "label": "AnimaIka · v5.2",
+   "kind": "civgen",
+   "base": "Anima",
+   "modelId": 2426265,
+   "versionId": 3491574,
+   "version": "v5.2",
+   "situations": [
+    "anime_sfw"
+   ],
+   "media": "anime",
+   "censor": "low",
+   "dialect": "illustrious",
+   "note": "이번 달 인기 Anima 체크포인트 (다운로드 34840)",
+   "updated": "2026-11-27T13:26:45.095Z",
+   "gen": {
+    "engine": "comfy",
+    "ecosystem": "anima"
+   },
+   "diffusionAir": "urn:air:anima:checkpoint:civitai:2426265@3491574",
+   "ops": [
+    "txt2img",
+    "variant"
+   ],
+   "discovered": true,
+   "buzz": 15
+  },
+  {
+   "k": "disc_1815169",
+   "label": "Reality BoundXL · Obsession Part 2 v21.0",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 1815169,
+   "versionId": 3496460,
+   "version": "Obsession Part 2 v21.0",
+   "situations": [
+    "photo_adult",
+    "photo_sfw"
+   ],
+   "media": "photo",
+   "censor": "none",
+   "dialect": "natural",
+   "note": "이번 달 인기 SDXL 1.0 체크포인트 (다운로드 32036)",
+   "updated": "2026-11-30T20:49:19.337Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:1815169@3496460",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 3
+  },
+  {
+   "k": "disc_347856",
+   "label": "iVision - Illustration, Cartoon, 2.5D · 1.0 SDXL",
+   "kind": "civitai",
+   "base": "SDXL 1.0",
+   "modelId": 347856,
+   "versionId": 389185,
+   "version": "1.0 SDXL",
+   "situations": [
+    "photo_adult",
+    "photo_sfw"
+   ],
+   "media": "photo",
+   "censor": "low",
+   "dialect": "natural",
+   "note": "이번 달 인기 SDXL 1.0 체크포인트 (다운로드 2644)",
+   "updated": "2024-03-13T02:47:34.728Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:347856@389185",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 6
+  },
+  {
+   "k": "disc_2220",
+   "label": "Babes · 1.2p11",
+   "kind": "civitai",
+   "base": "Pony",
+   "modelId": 2220,
+   "versionId": 2683764,
+   "version": "1.2p11",
+   "situations": [
+    "photo_adult",
+    "semireal"
+   ],
+   "media": "semireal",
+   "censor": "low",
+   "dialect": "pony",
+   "note": "이번 달 인기 Pony 체크포인트 (다운로드 130527)",
+   "updated": "2026-02-12T21:42:22.392Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:2220@2683764",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 6
+  },
+  {
+   "k": "disc_996495",
+   "label": "Ri-mix - [Illustrious + Anima + Krea 2 T · Alpha",
+   "kind": "civitai",
+   "base": "Pony",
+   "modelId": 996495,
+   "versionId": 1116628,
+   "version": "Alpha",
+   "situations": [
+    "photo_adult",
+    "semireal"
+   ],
+   "media": "semireal",
+   "censor": "low",
+   "dialect": "pony",
+   "note": "이번 달 인기 Pony 체크포인트 (다운로드 52685)",
+   "updated": "2024-12-01T03:31:10.038Z",
+   "air": "urn:air:sdxl:checkpoint:civitai:996495@1116628",
+   "ops": [
+    "txt2img",
+    "img2img"
+   ],
+   "discovered": true,
+   "buzz": 3
+  }
+ ],
+ "loras": [
+  {
+   "k": "lora_detail_xl",
+   "label": "Detail Tweaker XL",
+   "air": "urn:air:sdxl:lora:civitai:122359@135867",
+   "base": "SDXL 1.0",
+   "strength": 0.6,
+   "trigger": ""
+  },
+  {
+   "k": "lora_micro_il",
+   "label": "Add Micro Details (Illustrious)",
+   "air": "urn:air:sdxl:lora:civitai:1377820@3206748",
+   "base": "Illustrious",
+   "strength": 0.5,
+   "trigger": "addmicrodetails"
+  },
+  {
+   "k": "lora_micro_pony",
+   "label": "Add Micro Details (Pony)",
+   "air": "urn:air:sdxl:lora:civitai:1377820@3443122",
+   "base": "Pony",
+   "strength": 0.5,
+   "trigger": "addmicrodetails"
+  }
+ ],
+ "skipped": [
+  "disc 2078140: {\"messages\": [\"Event Horizon Nexus - Aenima XL HD v3.0 is not enabled for generation. Please contact support@civitai.com if you believe this to be an error.\"]}"
+ ]
+}

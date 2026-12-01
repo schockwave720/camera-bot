@@ -66,7 +66,7 @@ RunPod 이용약관상 성인 콘텐츠는 금지입니다.
 - Gemini 키는 Google Cloud 콘솔에서 HTTP 리퍼러를 `https://schockwave720.github.io/*` 로 제한 권장. 각 공급자에 월 한도 설정 권장. 앱 안에도 하루 비용 한도(기본 $3).
 
 ## 파일
-`index.html` · `app.js`(UI) · `providers.js`(공급자 호출, 브라우저/Node 공용) · `keys.enc.js`(내장 금고 암호문) · `sw.js`(오프라인 + 공유 수신) · `manifest.json`(설치, 바로가기, share_target) · `icons/` · `qr.png` · `runpod/`
+`index.html` · `app.js`(UI) · `providers.js`(공급자 호출, 브라우저/Node 공용) · `director.js` · `auteur.js`(AI 감독) · `catalog.js`(v9 모델 목록 갱신) · `models.json`(Civitai 카탈로그) · `tools/refresh_models.py`(박스용 카탈로그 재생성) · `keys.enc.js`(내장 금고 암호문) · `sw.js`(오프라인 + 공유 수신) · `manifest.json`(설치, 바로가기, share_target) · `icons/` · `qr.png` · `runpod/`
 
 ## v5 — 붙여넣기 입력 + 🔞 무검열 모드
 
@@ -133,3 +133,12 @@ RunPod 이용약관상 성인 콘텐츠는 금지입니다.
 - **모델 직접 고르기**: 모델 목록 기본값은 "🎬 AI 감독이 고름"이에요. 다른 모델을 고르면 감독이 그 모델에 맞춰 프롬프트를 써요. 결과 카드에 감독이 고른 모델, 이유, 비용(⚡Buzz / NAI Anlas / $)이 나와요.
 - 예전 모드도 남아 있어요: v6 디렉터(자동/켜기)와 ⚡ 빠른 편집.
 - **v8 수정**: Civitai 성인 결과가 `AboveInputNSFWCeiling`으로 막히던 문제를 고쳤어요. 이제 workflow `nsfwLevel`을 명시해서 보내요(성인 `xxx`, 일반 `pg13`).
+
+## v9 — 🧩 Civitai 최신 모델 전부 + 🆓 무료 옵션
+- **모델 카탈로그 `models.json`** (34개, 2026-12-01 whatif 가격 확인): 상황별 최신 체크포인트 — 실사 성인(LUSTIFY·Big Love·Realistic Freedom·CyberRealistic Pony·Krea 2 FinePorn·Z-Image DarkBeast), 실사 일반/패션(Juggernaut·Z-Image Zenith·CyberRealistic ZIT), 동양인 얼굴(Z-Image Asian Utopian·Big Love·beret mix Real), 중년 여성(MatureRitual·CyberRealistic ZIT·LUSTIFY), 애니 성인/일반(One obsession·WAI·Illustrij·Anima Nova), 세미리얼(beret mix·MiaoMiao RealSkin·CatPony), 회화(Art Universe), 판타지(Event Horizon), 편집(FLUX.2 Klein 9B·Krea 2 Edit) + 이번 달 인기 체크포인트 자동 발견.
+- **새 생태계 엔진 `civgen:`** — Civitai Orchestrator imageGen(comfy): Z-Image Turbo·Krea 2(txt2img), Anima(txt2img·img2img variant), FLUX.2 Klein(txt2img·variant·지시 편집). Civitai 키 그대로 사용.
+- **LoRA**: SDXL/Pony/Illustrious 체크포인트에 Detail Tweaker XL·Add Micro Details를 감독이 붙일 수 있음 (`params.loras`).
+- **🔄 모델 목록 갱신** (🎭 감독 패널): 브라우저에서 Civitai 공개 API(CORS 허용)로 각 모델의 최신 버전 + 생태계별 인기 2개를 찾아 whatif(0 Buzz)로 생성 가능·가격을 확인한 뒤 저장. 최신 Grok(4.7 이상만)·OpenRouter 무료 모델 목록도 함께 갱신. 박스 쪽은 `CIVITAI_KEY=… python3 tools/refresh_models.py`로 `models.json` 재생성.
+- **💸 무료 우선** (체크박스): 켜면 감독 LLM을 무료 모델 먼저(일반: OpenRouter `:free` 비전 모델 / 성인: Civitai 무료 `civitai/qwen3.8`), 그림도 품질이 비슷하면 무료(🆓 구독 앱 넘기기 · 🆓 Pollinations)를 고름.
+- **결과 카드**: 상황 · 🆓/💳 · Buzz · LoRA · 생태계 · 감독 LLM 표시.
+- **무료의 한계(정직하게)**: Grok Bot 내장 GenerateImage/Video는 정적 PWA에서 호출 불가. OpenRouter·Civitai 무료 **그림** 모델은 없음(텍스트만). Pollinations는 SFW 전용·저화질(sana)·로고·원본 무시라 🔞 모드에서 제외. 구독 앱 넘기기는 수동 붙여넣기.

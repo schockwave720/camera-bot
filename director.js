@@ -155,7 +155,7 @@ export function directorChain(plan, keys, { adult = false, hq = false, sourceMed
 // Final text sent to a given step.
 export function promptFor(step, plan) {
   if (step.kind === 'nai') return plan.nai_tags || plan.prompt;
-  if (step.kind === 'img2img' || step.kind === 'civitai') return plan.prompt;
+  if (step.kind === 'img2img' || step.kind === 'civitai' || step.kind === 'free_t2i') return plan.prompt;
   if (plan.strategy === 'reference') {
     return 'The attached image is ONLY a character reference: keep this exact person/character identity (same face, facial features, hair, skin tone, body type, distinctive marks). '
       + 'Do NOT copy its composition, camera angle or pose — create a completely new image as described: ' + plan.prompt;

@@ -1,11 +1,12 @@
 // 카메라 봇 — UI. Keys live in memory after PIN unlock; localStorage holds only AES-GCM ciphertext.
-import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE, civitaiMeta } from './providers.js';
+import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE, civitaiMeta, CIV_REGISTRY, hasKey } from './providers.js';
+import { loadCatalog, refreshCivCatalog, refreshLLMs, catalogInfo, FREE_INFO } from './catalog.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
 import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE, CIV_STRENGTH } from './director.js';
-import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry } from './auteur.js';
+import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry, SITUATIONS, LLMS } from './auteur.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem' };
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem', freeFirst: 'cb.freeFirst' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
@@ -346,6 +347,7 @@ const STYLES = [
 ];
 const NAI_TAGS = { '지브리풍': 'studio ghibli style, anime screencap, painted background', '애니': 'anime style, cel shading, clean lineart', '웹툰': 'webtoon, korean manhwa style', '카툰': 'cartoon, thick outlines, flat color' };
 
+let civRefreshing = null;
 let models = ls(LS.models, DEFAULT_MODELS);
 let sessionTurns = []; let prevResultImg = null; let lastCritique = null;
 try { sessionTurns = JSON.parse(sessionStorage.getItem('cb.dirSession') || '[]'); } catch { sessionTurns = []; }
@@ -371,6 +373,7 @@ async function bootKeys() {
 }
 function boot() {
   renderStyles(); renderModels(); renderCost(); bindUI();
+  loadCatalog().then(() => { renderModels(); renderCatInfo(); }).catch(() => {});
   showInAppBanner();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   setInterval(() => { if (unlocked) refreshModels(false); }, 3 * 3600e3);
@@ -483,15 +486,17 @@ function renderModels() {
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   add('auto', '🎬 AI 감독이 고름 (기본) · 직접 고르면 그 모델 고정');
   const seen = new Set();
-  for (const m of [...DEFAULT_MODELS, ...models]) {
+  for (const m of allModels()) {
     const p = m.id.split(':')[0];
-    if (seen.has(m.id) || !keys[p] || (p === 'runpod' && !keys.runpodEndpoint)) continue;
+    if (seen.has(m.id) || !hasKey(p, keys) || (p === 'runpod' && !keys.runpodEndpoint)) continue;
     seen.add(m.id); add(m.id, (m.label || m.id) + (m.price ? ` · ~$${(+m.price).toFixed(3)}` : '') + (m.buzz ? ` · ⚡~${m.buzz} Buzz` : ''));
   }
   sel.value = [...sel.options].some((o) => o.value === prev) ? prev : 'auto';
 }
+function allModels() { return [...DEFAULT_MODELS, ...CIV_REGISTRY.values(), { id: 'pollinations:sana', label: '🆓 Pollinations sana (무료·키 없음·SFW·저화질·원본 안 씀)', price: 0, free: true }, ...models]; }
 async function refreshModels(force) {
   if (!unlocked) return;
+  refreshLLMs(keys, { force }).then(renderCatInfo).catch(() => {});
   const last = ls(LS.modelsAt, 0); const today = new Date().toDateString();
   if (!force && last && new Date(last).toDateString() === today && Date.now() - last < 20 * 3600e3) return;
   const out = []; const errs = [];
@@ -603,7 +608,7 @@ async function looksBlank(blob) {
 }
 // Civitai 변형 강도: auto = 전략별 기본값, 숫자 = img2img denoise, txt2img = 원본 없이 새로 그리기.
 function civOpts(id, strength, onLabel, stepMode) {
-  if (!/^civitai:/.test(id)) return {};
+  if (!/^civ(itai|gen):/.test(id)) return {};
   const m = $('civMode')?.value || 'auto';
   const o = { civMode: m === 'txt2img' ? 'txt2img' : stepMode || 'img2img', onProgress: (p) => { civLive = p; onLabel?.(p); } };
   if (/^0\.\d+$/.test(m)) o.strength = +m; else o.strength = strength ?? 0.6;
@@ -612,7 +617,7 @@ function civOpts(id, strength, onLabel, stepMode) {
 let civLive = null;
 const civStatusKo = (p) => p ? ` (Civitai ${({ preparing: '모델 준비', scheduled: '대기열', processing: '생성 중', unassigned: '대기' })[p.status] || p.status || ''}${p.buzz != null ? ' · ⚡' + p.buzz + ' Buzz' : ''})` : '';
 async function runOne(id, prompt, naiPrompt, strength, adult) {
-  const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+  const meta = allModels().find((m) => m.id === id) || {};
   const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, single: meta.single, naiPrompt, strength, adult, ...civOpts(id, strength) });
   let blob = r.blob;
   if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
@@ -620,8 +625,8 @@ async function runOne(id, prompt, naiPrompt, strength, adult) {
   return { ...r, blob, meta };
 }
 async function runOneL(id, prompt, naiPrompt, strength, adult, onLabel) {
-  if (!/^civitai:/.test(id)) return runOne(id, prompt, naiPrompt, strength, adult);
-  const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+  if (!/^civ(itai|gen):/.test(id)) return runOne(id, prompt, naiPrompt, strength, adult);
+  const meta = allModels().find((m) => m.id === id) || {};
   const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, naiPrompt, adult, ...civOpts(id, strength, onLabel) });
   return { ...r, meta };
 }
@@ -903,12 +908,13 @@ function renderChips() {
     box.appendChild(b);
   });
 }
-function stepMeta(id) { return [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {}; }
+function stepMeta(id) { return allModels().find((m) => m.id === id) || {}; }
 async function runStep(step, plan, onLabel) {
   const id = step.id.split('#')[0];
   const meta = stepMeta(id);
-  const civ = step.kind === 'civitai' || /^civitai:/.test(id);
+  const civ = step.kind === 'civitai' || /^civ(itai|gen):/.test(id);
   const r = await transform(id, promptFor(step, plan), dir?.genSrc || src, keys, {
+    loras: step.loras, civOp: step.civOp, editInstruction: plan.edit_instruction,
     signal: ctrl.signal, single: meta.single, naiPrompt: plan.nai_tags || plan.prompt, strength: step.strength,
     naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' || civ ? plan.negative : undefined,
     adult: !!dir?.adult, ...(civ ? civOpts(id, step.strength, onLabel, step.civMode) : {}),
@@ -968,7 +974,7 @@ async function generateFromPlan(t0, setLabel) {
   const hq = HQ_RE2.test(dir.instr || '');
   let chain = dir.ai && dir.steps?.length ? [...dir.steps] : directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
   const picked = $('model').value;
-  if (picked !== 'auto' && !(dir.ai && catalogEntry(picked))) chain = [/^civitai:/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
+  if (picked !== 'auto' && !(dir.ai && catalogEntry(picked))) chain = [/^civ(itai|gen):/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
   if (!chain.length) throw new Error('사용할 수 있는 키가 없어요.');
   const u = usageToday(); const cap = +ls(LS.cap, 3);
   const tried = []; let r = null, lastErr = null;
@@ -1098,8 +1104,32 @@ function bindAuteur() {
   $('btnMemAdd').onclick = () => { const v = $('memAdd').value.trim(); if (!v) return; if (mentionsMinor(v)) { toast('미성년 관련 내용은 기억하지 않아요'); return; } setMemory(mergeMemory(memory(), [v])); $('memAdd').value = ''; };
   $('btnSessReset').onclick = () => { resetSession(); toast('대화 맥락을 지웠어요 (메모리는 그대로)'); };
   $('btnRefine').onclick = () => { if (lastCritique?.refine) goAuteur({}, { instr: lastCritique.refine, refine: true }); };
+  $('freeFirst').checked = freeFirst();
+  $('freeFirst').onchange = () => { lsSet(LS.freeFirst, $('freeFirst').checked); toast($('freeFirst').checked ? '💸 무료 우선 켬' : '💸 무료 우선 끔'); };
+  $('btnCivRefresh').onclick = civRefresh;
+  const ul = $('freeInfo'); ul.textContent = '';
+  for (const [k, v] of FREE_INFO) { const li = document.createElement('li'); li.textContent = `${k} — ${v}`; ul.appendChild(li); }
+  renderCatInfo();
+}
+function freeFirst() { return !!ls(LS.freeFirst, false); }
+function renderCatInfo() {
+  const g = catalogInfo.generated ? new Date(catalogInfo.generated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+  if ($('catInfo')) $('catInfo').textContent = `Civitai 모델 ${catalogInfo.count}개 (${catalogInfo.source} · ${g}) · 감독 LLM: Grok ${LLMS.grok} · 무료 비전 ${LLMS.freeVision[0] || '-'}`;
+}
+async function civRefresh() {
+  if (civRefreshing) { civRefreshing.abort(); return; }
+  if (!unlocked) { if (!await unlockSession()) return; }
+  civRefreshing = new AbortController(); const b = $('btnCivRefresh'); const old = b.textContent; b.textContent = '⏹ 갱신 중… (눌러서 취소)';
+  try {
+    await refreshLLMs(keys, { force: true, signal: civRefreshing.signal });
+    const info = await refreshCivCatalog(keys, { signal: civRefreshing.signal, onProgress: (t) => { $('catInfo').textContent = '🔄 ' + t; } });
+    renderModels(); renderCatInfo();
+    toast(`모델 목록 갱신: Civitai ${info.count}개 (0 Buzz 가격확인)${info.skipped?.length ? ` · 제외 ${info.skipped.length}` : ''}`);
+  } catch (e) { renderCatInfo(); setStatus('모델 목록 갱신 실패: ' + (e.message || e), true); }
+  finally { civRefreshing = null; b.textContent = old; }
 }
 function costLine(r, step) {
+  if (/^pollinations:/.test(r.model || '')) return '🆓 무료';
   if (r.buzz != null) return `⚡${r.buzz} Buzz`;
   if (/^nai:/.test(r.model || '')) return step?.naiRef && step.naiAction === 'generate' ? 'NAI Anlas: 레퍼런스 +5' : 'NAI Anlas: 레퍼런스 +5 (img2img)';
   const p = +(stepMeta(String(r.model || '').split(' ')[0]).price || 0); return p ? `~$${p.toFixed(3)}` : '';
@@ -1113,7 +1143,10 @@ function renderAuteur(d, r, crit) {
   $('critChoice').textContent = `🎬 ${currentPersona().name} 감독의 선택: ${stepMeta(chosen?.id || used).label || chosen?.k || used}`
     + (switched ? `\n→ 예비로 전환해서 씀: ${stepMeta(String(used).split(' ')[0]).label || used}` : '')
     + `\n이유: ${d.decision.reason_ko || '-'}\n전략: ${({ edit: '✂️ 편집', style: '🖌️ 스타일', reference: '🎭 재창조', txt2img: '🆕 새로 그리기' })[d.decision.strategy]}`
-    + `${d.genSrc !== src ? ' · 직전 결과를 원본으로 사용' : ''} · 비용 ${costLine(r, dir.steps?.[0]) || '-'}`;
+    + `${d.genSrc !== src ? ' · 직전 결과를 원본으로 사용' : ''} · 비용 ${costLine(r, dir.steps?.[0]) || '-'}`
+    + `\n상황: ${SITUATIONS[d.decision.situation] || d.decision.situation || '-'} · ${(m || chosen)?.free || /^pollinations:/.test(used) ? '🆓 무료' : '💳 유료'}`
+    + `${d.decision.params?.loras?.length ? ' · LoRA ' + d.decision.params.loras.join(', ') : ''}${(m || chosen)?.base ? ' · ' + (m || chosen).base : ''}`
+    + ` · 감독 LLM ${d.director || '-'}${/:free$|^civitai:/.test(d.director || '') ? ' (🆓)' : ''}`;
   $('critText').textContent = crit ? `💬 ${crit.critique_ko}  (자평 ${crit.score}/10)` : '💬 (논평을 못 받았어요)';
   const box = $('critChips'); box.textContent = '';
   for (const n of crit?.next || []) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '👉 ' + n; b.onclick = () => { $('instr').value = n; updateGo(); goAuteur(); }; box.appendChild(b); }
@@ -1140,7 +1173,7 @@ async function goAuteur(opt = {}, ov = {}) {
   try {
     label = `🎬 ${persona.name} 감독이 그림을 보고 구상 중…`; setStatus('⏳ ' + label);
     const picked = $('model').value;
-    const a = await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: picked !== 'auto' ? picked : null, signal: ctrl.signal });
+    const a = await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: picked !== 'auto' ? picked : null, freeFirst: freeFirst(), signal: ctrl.signal });
     const d = a.decision;
     const memBefore = memory();
     // Director proposes standing prefs; accept them only when the OWNER signalled permanence (never from self-refine rounds).
@@ -1152,18 +1185,23 @@ async function goAuteur(opt = {}, ov = {}) {
     const genSrc = d.use_previous_result && prevResultImg ? prevResultImg : src;
     dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc };
     renderDirector();
-    if (opt.planOnly) { lastRun = { auteur: true, director: true, planOnly: true, adult, decision: d, directorModel: a.director, secs: secs() }; setStatus(`📝 감독 구상 완료 (${secs()}초) · ${d.summary_ko}`); return; }
+    if (opt.planOnly || d.model === 'sub_handoff' || !steps.length) {
+      const handoff = !opt.planOnly;
+      lastRun = { auteur: true, director: true, planOnly: true, handoff, adult, decision: d, directorModel: a.director, secs: secs() };
+      setStatus(handoff ? `🆓 감독 선택: 구독 앱으로 넘기기 (${secs()}초) · 아래 🎬 디렉터 시트에서 📋 복사 → Gemini/Grok 앱에 붙여넣고 사진 첨부 · ${d.summary_ko}` : `📝 감독 구상 완료 (${secs()}초) · ${d.summary_ko}`);
+      return;
+    }
     await generateFromPlan(t0, (l) => { label = l; });
     const gen = lastRun;
     label = `🎬 ${persona.name} 감독이 결과를 보는 중…`;
     let crit = null;
-    try { crit = await critiqueResult({ dataUrl: await blobToDataUrl(result.blob) }, keys, { instruction: instr, decision: d, persona, adult, signal: ctrl.signal }); }
+    try { crit = await critiqueResult({ dataUrl: await blobToDataUrl(result.blob) }, keys, { instruction: instr, decision: d, persona, adult, freeFirst: freeFirst(), signal: ctrl.signal }); }
     catch (e) { if (ctrl.signal.aborted) throw e; crit = null; }
     lastCritique = crit;
     prevResultImg = await makeImg(result.blob);
     sessionTurns.push({ instr, adult, modelK: d.model, model: gen.model, prompt: d.prompt, critique: crit?.critique_ko || '' }); saveSession();
     renderAuteur(dir, { model: gen.model, buzz: gen.buzz }, crit);
-    lastRun = { ...gen, auteur: true, persona: persona.id, decision: { model: d.model, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
+    lastRun = { ...gen, auteur: true, persona: persona.id, freeFirst: freeFirst(), directorFree: !!a.directorFree, decision: { model: d.model, situation: d.situation, loras: d.params.loras, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
       usedPrevious: genSrc !== src, critique: crit, memory: memory(), memoryBefore: memBefore, explicitMemory: explicit, sessionLen: sessionTurns.length, refine: !!ov.refine, secs: secs() };
     setStatus(`✅ 완료 (${secs()}초) · 🎬 ${persona.name}: ${catalogEntry(d.model)?.k || d.model}${gen.buzz != null ? ' · ⚡' + gen.buzz + ' Buzz' : ''}${gen.tried?.length ? ' · 예비 전환: ' + gen.tried.join(', ') : ''}`);
   } catch (e) {

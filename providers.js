@@ -10,7 +10,12 @@ export const PROVIDERS = {
   nai: { label: 'NovelAI V5 Full (애니 img2img)', keyHelp: 'https://novelai.net (Persistent API Token)' },
   runpod: { label: 'RunPod Serverless (ComfyUI/Flux/Qwen 등)', keyHelp: 'https://www.runpod.io/console/user/settings' },
   civitai: { label: 'Civitai / civitai.red (Buzz · 실사·애니 img2img/txt2img)', keyHelp: 'https://civitai.com/user/account (API Keys) · Buzz 잔액: https://civitai.red/user/buzz-dashboard' },
+  civgen: { label: 'Civitai 최신 생태계 (Z-Image·Krea 2·Anima·FLUX.2 Klein · Civitai 키 사용)', keyHelp: 'Civitai 키를 그대로 씀' },
+  pollinations: { label: '🆓 Pollinations (무료·키 없음·SFW 전용·저화질)', keyHelp: 'https://pollinations.ai (키 불필요)' },
 };
+// Providers that need no key of their own: civgen reuses the Civitai key; pollinations is keyless.
+export const keyFor = (prov, keys) => prov === 'civgen' ? keys.civitai : prov === 'pollinations' ? 'free' : keys[prov];
+export const hasKey = (prov, keys) => !!keyFor(prov, keys);
 
 // ---------- Civitai catalog ----------
 // buzz = whatif cost for 832x1216, 28 steps (yellow Buzz). style = prompt dialect for the model.
@@ -53,7 +58,27 @@ export const DEFAULT_MODELS = [
 ];
 
 
-export const civitaiMeta = (id) => Object.values(CIVITAI_MODELS).find((m) => m.id === id.split('#')[0]) || null;
+// v9: models.json catalog (Civitai newest checkpoints per situation). Filled by registerCivModels().
+export const CIV_REGISTRY = new Map(); // app id -> meta
+export const CIV_LORAS = []; // [{k,label,air,base,strength,trigger}]
+const BASE_SAMPLER = {
+  'SDXL 1.0': { scheduler: 'dpM2MKarras', steps: 30, cfg: 4.5, clipSkip: 1 }, Pony: { scheduler: 'dpM2MKarras', steps: 30, cfg: 5, clipSkip: 2 },
+  Illustrious: { scheduler: 'eulerA', steps: 28, cfg: 5.5, clipSkip: 2 }, NoobAI: { scheduler: 'eulerA', steps: 28, cfg: 5.5, clipSkip: 2 },
+};
+export const civAppId = (e) => e.kind === 'civitai' ? 'civitai:' + e.air : 'civgen:' + e.k;
+export function registerCivModels(cat) {
+  CIV_REGISTRY.clear(); CIV_LORAS.length = 0;
+  for (const e of cat?.models || []) {
+    if (!e || !e.k || (e.kind === 'civitai' && !e.air) || (e.kind === 'civgen' && !e.gen)) continue;
+    const id = civAppId(e);
+    CIV_REGISTRY.set(id, { ...(BASE_SAMPLER[e.base] || BASE_SAMPLER['SDXL 1.0']), ...e, id, label: (e.censor === 'none' ? '🔞 ' : '') + 'Civitai · ' + e.label, price: 0, civitai: true, tier: 'civ' });
+  }
+  for (const l of cat?.loras || []) if (l && l.air) CIV_LORAS.push(l);
+  return [...CIV_REGISTRY.values()];
+}
+export const civitaiMeta = (id) => Object.values(CIVITAI_MODELS).find((m) => m.id === id.split('#')[0]) || CIV_REGISTRY.get(id.split('#')[0]) || null;
+// LoRAs that fit a checkpoint base (SDXL-family textToImage and comfy sdxl only — verified with whatif 2026-12-01).
+export const lorasFor = (base) => CIV_LORAS.filter((l) => l.base === base);
 const CIV_NEG_SAFE = 'child, children, kid, minor, loli, shota, teen, underage, childlike, petite child body';
 // Build the positive/negative prompt in the model's dialect. src = { prompt, tags, negative, adult }.
 export function civitaiPrompt(meta, { prompt = '', tags = '', negative = '', adult = false } = {}) {
@@ -66,6 +91,14 @@ export function civitaiPrompt(meta, { prompt = '', tags = '', negative = '', adu
   if (meta.dialect === 'illustrious') {
     return { prompt: (T || P) + (adult && !/mature female/i.test(T) ? ', mature female' : '') + ', masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest' + (adult ? ', nsfw, explicit' : ', sfw'),
       negative: 'bad quality, worst quality, worst detail, sketch, censored, lowres, bad anatomy, bad hands, extra fingers, watermark, signature, text, ' + CIV_NEG_SAFE + extraNeg };
+  }
+  if (meta.media === 'art' || meta.media === 'any' || meta.media === 'anime') {
+    return { prompt: (P || T) + (meta.media === 'art' ? ', masterful composition, rich detail, fine art quality' : ''),
+      negative: 'lowres, blurry, bad anatomy, bad hands, deformed, extra limbs, watermark, signature, text, ' + CIV_NEG_SAFE + extraNeg };
+  }
+  if (meta.media === 'semireal') {
+    return { prompt: (P || T) + ', semi-realistic 2.5D render, detailed skin, soft cinematic light, high detail',
+      negative: 'lowres, blurry, bad anatomy, bad hands, deformed, extra limbs, watermark, text, ' + CIV_NEG_SAFE + extraNeg };
   }
   return { prompt: (P || T) + ', photorealistic, RAW photo, detailed skin texture, sharp focus, high detail',
     negative: 'cartoon, anime, illustration, painting, cgi, lowres, blurry, bad anatomy, bad hands, deformed, extra limbs, watermark, text, ' + CIV_NEG_SAFE + extraNeg };
@@ -100,7 +133,22 @@ async function civitaiRun(modelId, prompt, img, key, opt) {
   if (!txt) { input.sourceImage = (await img.resize(w, h, 'image/jpeg')).dataUrl; input.sourceImageDenoiseStrenght = Math.min(0.95, Math.max(0.2, opt.strength ?? 0.6)); }
   // nsfwLevel must be set explicitly: otherwise the ceiling follows the (usually SFW) source image and mature results come back
   // blocked with reason AboveInputNSFWCeiling (seen 2026-12-01).
-  const body = { allowMatureContent: adult, nsfwLevel: adult ? 'xxx' : 'pg13', ...(adult ? { currencies: ['yellow'] } : {}), tags: ['camera-bot'], steps: [{ $type: 'textToImage', name: 'gen', input }] };
+  const loras = civLoras(opt);
+  if (loras.length) { input.additionalNetworks = Object.fromEntries(loras.map((l) => [l.air, { strength: l.strength }])); input.prompt += loras.map((l) => l.trigger ? ', ' + l.trigger : '').join(''); }
+  const { blob, buzz, workflowId } = await civSubmit({ $type: 'textToImage', name: 'gen', input }, adult, key, opt);
+  return { blob, model: modelId.split('#')[0], buzz, workflowId, mode: (txt ? 'txt2img' : 'img2img ' + input.sourceImageDenoiseStrenght) + (loras.length ? ' +LoRA ' + loras.map((l) => l.label).join('/') : ''), size: [w, h] };
+}
+// opt.loras: [{air,strength,label,trigger}] or keys of CIV_LORAS.
+function civLoras(opt) {
+  return (opt.loras || []).map((l) => typeof l === 'string' ? CIV_LORAS.find((x) => x.k === l || x.air === l) : l).filter((l) => l && /^urn:air:/.test(l.air))
+    .slice(0, 3).map((l) => ({ ...l, strength: Math.min(1.2, Math.max(0.1, +l.strength || 0.6)) }));
+}
+// Submit one orchestrator step and poll it. Returns { blob, buzz, workflowId }.
+async function civSubmit(step, adult, key, opt) {
+  const signal = opt.signal;
+  // nsfwLevel must be set explicitly: otherwise the ceiling follows the (usually SFW) source image and mature results come back
+  // blocked with reason AboveInputNSFWCeiling (seen 2026-12-01).
+  const body = { allowMatureContent: adult, nsfwLevel: adult ? 'xxx' : 'pg13', ...(adult ? { currencies: ['yellow'] } : {}), tags: ['camera-bot'], steps: [step] };
   const H = { Authorization: 'Bearer ' + key };
   let d;
   try { d = await jpost(CIV_API + '?wait=0', body, H, signal); } catch (e) { throw civErr(e); }
@@ -120,8 +168,49 @@ async function civitaiRun(modelId, prompt, img, key, opt) {
   if (im.blockedReason || im.available === false || !im.url) throw new Error('Civitai blocked: ' + (im.blockedReason || '이미지 차단됨') + (adult ? ' (성인 등급 상한 초과 — Buzz는 이미 쓰였어요)' : ' → 성인 콘텐츠로 판정됨, 🔞 무검열 모드로 다시'));
   const r = await fetch(im.url, { signal });
   if (!r.ok) throw new Error('Civitai 이미지 받기 실패 HTTP ' + r.status);
-  return { blob: await r.blob(), model: modelId.split('#')[0], buzz, workflowId: d.id, mode: txt ? 'txt2img' : 'img2img ' + input.sourceImageDenoiseStrenght, size: [w, h] };
+  return { blob: await r.blob(), buzz, workflowId: d.id };
 }
+
+// v9: Civitai imageGen (comfy) ecosystems — Z-Image Turbo, Krea 2, Anima, FLUX.2 Klein. Entry from models.json.
+// ops: txt2img (createImage) · variant (createVariant image+strength = img2img) · edit (editImage images[] = instruction edit).
+async function civgenRun(modelId, prompt, img, key, opt) {
+  const e = CIV_REGISTRY.get(modelId.split('#')[0]);
+  if (!e) throw new Error('Civitai 모델 목록에 없음: ' + modelId + ' — 🔄 모델 목록 갱신');
+  const adult = !!opt.adult;
+  const pos = [prompt, opt.naiPrompt].join(' ');
+  if (adult && mentionsMinor(pos.replace(/\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|shota|underage)\w*/gi, ''))) throw new MinorRefusal();
+  const ops = e.ops || ['txt2img'];
+  const wantTxt = opt.civMode === 'txt2img' || opt.naiAction === 'generate';
+  const op = !wantTxt && opt.civOp === 'edit' && ops.includes('edit') ? 'edit' : !wantTxt && ops.includes('variant') ? 'variant' : !wantTxt && ops.includes('edit') ? 'edit' : ops.includes('txt2img') ? 'txt2img' : 'edit';
+  const pp = civitaiPrompt(e, { prompt: op === 'edit' && opt.editInstruction ? opt.editInstruction + ' ' + prompt : prompt, tags: opt.naiPrompt && opt.naiPrompt !== prompt ? opt.naiPrompt : '', negative: opt.negative, adult });
+  const [w, h] = op === 'txt2img' && opt.size ? opt.size : img.width > img.height * 1.15 ? [1216, 832] : img.height > img.width * 1.15 ? [832, 1216] : [1024, 1024];
+  const input = { ...e.gen, ...(op === 'edit' && e.editGen ? e.editGen : {}), prompt: pp.prompt, negativePrompt: pp.negative, width: w, height: h, seed: Math.floor(Math.random() * 2 ** 31), quantity: 1 };
+  if (e.diffusionAir) input.diffusionModel = e.diffusionAir;
+  let strength = null;
+  if (op === 'txt2img') input.operation = 'createImage';
+  else {
+    const src = (await img.resize(w, h, 'image/jpeg')).dataUrl;
+    if (op === 'variant') { strength = Math.min(0.95, Math.max(0.2, opt.strength ?? 0.6)); Object.assign(input, { operation: 'createVariant', image: src, strength }); }
+    else Object.assign(input, { operation: 'editImage', images: [src] });
+  }
+  const loras = civLoras(opt);
+  if (loras.length) input.loras = Object.fromEntries(loras.map((l) => [l.air, l.strength]));
+  const { blob, buzz, workflowId } = await civSubmit({ $type: 'imageGen', name: 'gen', input }, adult, key, opt);
+  return { blob, model: modelId.split('#')[0], buzz, workflowId, mode: op === 'variant' ? 'img2img ' + strength : op, size: [w, h] };
+}
+
+// v9 FREE: Pollinations (keyless, public). SFW only — prompts go to a public third-party server and the model (sana) is low quality.
+async function pollinationsRun(modelId, prompt, img, opt) {
+  if (opt.adult) throw new Error('Pollinations는 무료 공개 서버라 🔞 성인 모드에서는 쓰지 않아요');
+  const [w, h] = opt.size || (img && img.width > img.height * 1.15 ? [1024, 704] : img && img.height > img.width * 1.15 ? [704, 1024] : [1024, 1024]);
+  const q = new URLSearchParams({ width: w, height: h, seed: Math.floor(Math.random() * 1e9), nologo: 'true', private: 'true' });
+  const r = await fetch('https://image.pollinations.ai/prompt/' + encodeURIComponent(String(prompt).slice(0, 1500)) + '?' + q, { signal: opt.signal });
+  if (!r.ok) throw new Error('Pollinations HTTP ' + r.status);
+  const blob = await r.blob();
+  if (!/^image\//.test(blob.type) || blob.size < 5000) throw new Error('Pollinations: 이미지가 아님');
+  return { blob, model: modelId, buzz: null, mode: 'txt2img (무료)', free: true };
+}
+
 
 const noOpenAI = (id) => !/(^|\/)openai\/|gpt-image|gpt-5/i.test(id);
 
@@ -195,8 +284,9 @@ export function autoPick(instruction, keys) {
 export async function transform(modelId, prompt, img, keys, opt = {}) {
   const i = modelId.indexOf(':');
   const prov = modelId.slice(0, i), model = modelId.slice(i + 1);
-  const key = keys[prov];
-  if (!key) throw new Error(PROVIDERS[prov]?.label + ' 키가 없습니다 (설정에서 입력)');
+  const key = keyFor(prov, keys);
+  if (!key) throw new Error((PROVIDERS[prov]?.label || prov) + ' 키가 없습니다 (설정에서 입력)');
+  if (prov === 'pollinations') return pollinationsRun(modelId, prompt, img, opt);
   const signal = opt.signal;
   const ar = aspect(img.width, img.height);
   if (prov === 'wavespeed' && /image-to-image$/.test(model)) {
@@ -302,6 +392,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     return out.startsWith('http') ? { url: out, model: modelId } : { blob: dataUrlToBlob(out.startsWith('data:') ? out : 'data:image/png;base64,' + out), model: modelId };
   }
   if (prov === 'civitai') return civitaiRun(modelId, prompt, img, key, opt);
+  if (prov === 'civgen') return civgenRun(modelId, prompt, img, key, opt);
   throw new Error('알 수 없는 모델: ' + modelId);
 }
 
@@ -368,11 +459,32 @@ export async function chat(prov, model, messages, keys, signal, extra = {}) {
       return t;
     });
   }
+  if (prov === 'civitai') return civitaiChat(model, messages, keys, signal, extra);
   if (!keys.openrouter) throw new Error('OpenRouter 키 없음');
   const d = await jpost('https://openrouter.ai/api/v1/chat/completions', { model, messages, temperature: extra.temperature ?? 0.9, max_tokens: extra.maxTokens || 900 },
     { Authorization: 'Bearer ' + keys.openrouter, 'X-Title': 'Camera Bot' }, signal);
   const t = (d.choices?.[0]?.message?.content || '').trim();
   if (!t) throw new Error(model + ' 응답 없음');
+  return t;
+}
+
+// v9 FREE: Civitai free-tier chat (orchestrator chatCompletion, tier "free", 0 Buzz, ~200/day). Text only (no images).
+export const CIV_FREE_LLM = 'civitai/qwen3.8';
+async function civitaiChat(model, messages, keys, signal, extra) {
+  if (!keys.civitai) throw new Error('Civitai 키 없음');
+  const msgs = messages.map((m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : m.content }));
+  const body = { tier: 'free', steps: [{ $type: 'chatCompletion', input: { model, messages: msgs, temperature: extra.temperature ?? 0.7, maxTokens: extra.maxTokens || 1800, thinkingTokenBudget: 0 } }] };
+  const H = { Authorization: 'Bearer ' + keys.civitai };
+  let d = await jpost(CIV_API + '?wait=60', body, H, signal);
+  const t0 = Date.now();
+  while (!CIV_DONE.includes(d.status)) {
+    if (Date.now() - t0 > 90000) throw new Error('Civitai 무료 LLM 시간 초과');
+    await new Promise((r) => setTimeout(r, 2500));
+    d = await jget(CIV_API + '/' + encodeURIComponent(d.id), H, signal);
+  }
+  const o = d.steps?.[0]?.output || {};
+  const t = String(o.choices?.[0]?.message?.content ?? o.message?.content ?? o.content ?? o.text ?? '').trim();
+  if (d.status !== 'succeeded' || !t) throw new Error('Civitai 무료 LLM 실패 (' + d.status + ')');
   return t;
 }
 

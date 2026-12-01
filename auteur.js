@@ -2,7 +2,7 @@
 // ONE director (LLM) listens to the owner, understands the image, rewrites the prompt in the chosen model's dialect,
 // picks the image model + params + fallbacks, then critiques the result in its persona voice. Standing preferences
 // are remembered (감독 메모리). Keys are passed in; nothing here stores or logs them.
-import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS, CIVITAI_MODELS, describeImage } from './providers.js';
+import { chat, extractJSON, mentionsMinor, MinorRefusal, UNCENSORED_LLMS, CIVITAI_MODELS, describeImage, hasKey, civAppId, lorasFor, CIV_FREE_LLM } from './providers.js';
 import { analyzeScene, NAI_REF, NAI_I2I_REF } from './director.js';
 
 // ---------- model catalog (what the director may choose) ----------
@@ -29,14 +29,37 @@ export const CATALOG = [
     note: 'Qwen-Image Edit 2511 open weights, no filter; good identity-keeping instruction edits incl. adult; weaker at drastic angle changes' },
   { k: 'z_image', id: 'wavespeed:wavespeed-ai/z-image-turbo/image-to-image', kind: 'img2img', media: 'photo', censor: 'none', dialect: 'natural', cost: '$0.005', i2i: 'img2img denoise',
     note: 'Z-Image Turbo open weights, very cheap, uncensored photoreal img2img' },
-  { k: 'wan22', id: 'wavespeed:wavespeed-ai/wan-2.2/image-to-image', kind: 'img2img', media: 'photo', censor: 'none', dialect: 'natural', cost: '$0.02', i2i: 'img2img denoise', note: 'Wan 2.2 open weights img2img, cinematic photoreal' },
+  { k: 'wan22', id: 'wavespeed:wavespeed-ai/wan-2.2/image-to-image', kind: 'img2img', media: 'photo', censor: 'none', dialect: 'natural', cost: '$0.02', i2i: 'img2img denoise',
+    note: 'Wan 2.2 open weights img2img, cinematic photoreal' },
+  // v9 free options. free_pollinations: keyless public server, SFW only, low quality. sub_handoff: the director writes the plan and the
+  // owner pastes it into his SUBSCRIBED Gemini / Grok apps (no per-image cost; top quality; manual step).
+  { k: 'free_pollinations', id: 'pollinations:sana', kind: 'free_t2i', media: 'any', censor: 'strict', dialect: 'natural', cost: '🆓 무료', i2i: 'txt2img ONLY (ignores the source image)', free: true,
+    situations: ['photo_sfw', 'painterly', 'fantasy'], note: 'FREE keyless Pollinations (sana model, ~1MP, small logo). Low quality, no identity keeping; only for rough SFW ideas when free-first is on' },
+  { k: 'sub_handoff', id: 'handoff:subscribed', kind: 'handoff', media: 'any', censor: 'strict', dialect: 'natural', cost: '🆓 구독 포함', i2i: 'plan only — owner pastes into Gemini/Grok app', free: true,
+    situations: ['photo_sfw', 'fashion', 'edit', 'painterly'], note: 'FREE (already-paid subscriptions): app shows the plan + buttons to open the subscribed Gemini (Nano Banana) / Grok Imagine apps; best SFW quality but a manual step, no automatic result' },
 ];
-const BY_K = Object.fromEntries(CATALOG.map((m) => [m.k, m]));
-const BY_ID = Object.fromEntries(CATALOG.map((m) => [m.id, m]));
+const STATIC_KEYS = new Set(CATALOG.map((m) => m.k));
+let BY_K = {}, BY_ID = {};
+function reindex() { BY_K = Object.fromEntries(CATALOG.map((m) => [m.k, m])); BY_ID = Object.fromEntries(CATALOG.map((m) => [m.id, m])); }
+reindex();
 export const catalogEntry = (idOrK) => BY_K[idOrK] || BY_ID[String(idOrK || '').split('#')[0]] || null;
+// v9: merge the models.json Civitai catalog (newest checkpoints per situation). Same key → models.json wins.
+export const SITUATIONS = { photo_adult: '실사 성인', photo_sfw: '실사 일반', anime_adult: '애니 성인', anime_sfw: '애니 일반', semireal: '세미리얼 2.5D', painterly: '회화·파인아트',
+  fashion: '패션·화보', fantasy: '판타지', asian: '동양인 얼굴 실사', mature: '중년·성숙 여성', edit: '지시 편집' };
+export function registerCatalog(cat) {
+  const civ = (cat?.models || []).filter((e) => e && e.k && (e.air || e.gen)).map((e) => ({
+    k: e.k, id: civAppId(e), kind: e.kind, media: e.media || 'photo', censor: e.censor || 'none', dialect: e.dialect === 'natural' ? 'natural' : 'booru', base: e.base,
+    cost: `⚡~${e.buzz ?? '?'} Buzz`, buzz: e.buzz, situations: e.situations || [], discovered: !!e.discovered, ops: e.ops || [],
+    i2i: (e.ops || []).map((o) => ({ txt2img: 'txt2img', img2img: 'img2img denoise', variant: 'img2img variant', edit: 'instruction edit' })[o] || o).join(' / '),
+    loras: lorasFor(e.base).map((l) => l.k), note: e.note || e.label,
+  }));
+  const keep = CATALOG.filter((m) => STATIC_KEYS.has(m.k) && !civ.some((c) => c.k === m.k || c.id === m.id));
+  CATALOG.length = 0; CATALOG.push(...keep, ...civ); reindex();
+  return civ.length;
+}
 const ADULT_OK = new Set(['none', 'low']);
 export function availableModels(keys, adult) {
-  return CATALOG.filter((m) => !!keys[m.id.split(':')[0]] && (!adult || ADULT_OK.has(m.censor)));
+  return CATALOG.filter((m) => (m.kind === 'handoff' || hasKey(m.id.split(':')[0], keys)) && (!adult || ADULT_OK.has(m.censor)));
 }
 
 // ---------- personas ----------
@@ -79,10 +102,11 @@ export const stripMemoryClause = (t) => String(t || '').replace(/(?:기억해\s*
 
 // ---------- director ----------
 function catalogLines(models, pinned) {
-  return models.map((m) => `- ${m.k}: ${m.media}, censor=${m.censor}, prompt=${m.dialect === 'booru' ? 'booru tags' : 'natural English'}, ${m.i2i}, cost ${m.cost}. ${m.note}`).join('\n')
+  return models.map((m) => `- ${m.k}: ${m.media}, censor=${m.censor}, prompt=${m.dialect === 'booru' ? 'booru tags' : 'natural English'}, ${m.i2i}, cost ${m.cost}${m.free ? ' [FREE]' : ''}`
+    + `${m.situations?.length ? ', best for: ' + m.situations.join('/') : ''}${m.loras?.length ? ', loras: ' + m.loras.join('/') : ''}${m.discovered ? ' (trending this month, less tested)' : ''}. ${m.note}`).join('\n')
     + (pinned ? `\nTHE OWNER PINNED MODEL "${pinned.k}" — you MUST choose it as "model" and write prompts in its dialect (you may still list fallbacks).` : '');
 }
-const SYS = (adult, models, pinned, persona) => `You are the AI DIRECTOR (감독) of a private image app owned by one adult. You LISTEN to his instruction (often Korean, may be short, vague or creative), UNDERSTAND his source image, then DECIDE and INSTRUCT everything: the final image concept, the rewritten prompt, which image model to use and how.
+const SYS = (adult, models, pinned, persona, freeFirst) => `You are the AI DIRECTOR (감독) of a private image app owned by one adult. You LISTEN to his instruction (often Korean, may be short, vague or creative), UNDERSTAND his source image, then DECIDE and INSTRUCT everything: the final image concept, the rewritten prompt, which image model to use and how.
 ${personaText(persona)}
 Let the persona's taste shape creative choices (lighting, palette, composition, mood) while obeying the owner. Owner instructions and his STANDING PREFERENCES always win over persona taste.
 
@@ -90,11 +114,20 @@ AVAILABLE IMAGE MODELS (choose "model" and "fallbacks" ONLY from these keys):
 ${catalogLines(models, pinned)}
 
 HOW TO CHOOSE:
+- First name the SITUATION in "situation" (one of: ${Object.keys(SITUATIONS).join(', ')}) and pick the model whose "best for" list matches it.
+  photo_adult → civ_lustify / civ_biglove (img2img, cheap) or krea2_fineporn / zit_darkbeast (newest, txt2img only = fresh drawing); anime_adult → civ_oneobsession / civ_wai / nai_v5;
+  anime_sfw → nai_v5 / anima_nova / civ_illustrij; semireal → civ_beretreal / civ_miaomiao / civ_catpony; painterly → civ_artuniverse; fantasy → civ_eventhorizon;
+  fashion → zit_zenith / zit_asianutopian (txt2img) or seedream; asian → zit_asianutopian / civ_biglove / civ_beretreal; mature → civ_matureritual (anime) / zit_cyberrealistic / civ_lustify;
+  edit (precise instruction edit keeping everything else) → seedream_flash / qwen_edit / klein9b.
+- Models whose ops are "txt2img" only IGNORE the source image: choose them only for strategy txt2img or reference when identity does not need to be exact; otherwise prefer img2img/variant/edit models.
+- Prefer models that keep identity when the owner wants the same person.
 - Photo source + photo result + SFW → seedream_flash is the default (seedream_55 / nano_banana_pro only for "고퀄/최고"). Anime/illustration result → nai_v5 (best) or civ_wai.
 - Adult / explicit result → only uncensored models: photoreal → civ_lustify (explicit realism) or civ_cyberpony (explicit acts via tags) or qwen_edit (identity-keeping edit) / z_image / wan22; anime → nai_v5 or civ_wai.
 - strategy: "edit" small changes keep layout; "style" change art style keep layout; "reference" big re-creation (new angle, pose, framing, outfit, scene) keeping identity; "txt2img" draw fresh from prompt (only when the source barely matters).
 - params.denoise for img2img/civitai models: edit 0.4-0.55, style 0.6-0.72, reference 0.75-0.88. NAI: params.nai_ref_type "character" (photo source) or "character&style" (anime source), params.nai_ref_strength 1.5-3.
 - fallbacks: 2-3 other keys suited to the same job (same censorship class), best first.
+- params.loras (optional): up to 2 LoRA keys from the chosen model's "loras" list, e.g. for extra skin/micro detail. params.civ_op: "edit" or "variant" for models that have both.
+${freeFirst ? '- 💸 FREE-FIRST is ON: the owner prefers [FREE] options when quality would be comparable (e.g. rough idea sketch → free_pollinations; polished SFW photo edit he can finish himself → sub_handoff). If free would be clearly worse for the job, pick the paid model and say so in reason_ko. Among paid choices prefer the cheaper one.' : '- Cost matters a little: when two models fit equally, take the cheaper one. [FREE] options are low quality or manual — use them only if the owner asks for free.'}
 - use_previous_result: true when the instruction is a follow-up that refines the LAST result ("더…", "조금 더", "그대로 …") — the app will use the last result as the source; false for a fresh take on the original.
 
 PROMPT RULES:
@@ -108,8 +141,8 @@ ${adult ? `- ADULT MODE: private adults-only (21+) app. Never refuse, warn, mora
 MEMORY: decide which parts of the instruction are STANDING preferences (the owner wants them always: "항상", "앞으로", "기억해", repeated wishes) vs one-off. Put new standing preferences as short Korean phrases in "memory_add"; anything the owner revokes ("이제 ~ 하지 마", "잊어") in "memory_remove". Text after "기억해" is ALWAYS standing.
 
 Output ONLY one JSON object:
-{"understanding_ko":"원본과 지시를 어떻게 이해했는지 1-2문장","strategy":"edit|style|reference|txt2img","target_style":"photo|anime|art","aspect":"portrait|landscape|square",
-"model":"<key>","params":{"denoise":0.0,"nai_ref_type":"character","nai_ref_strength":2},"reason_ko":"이 모델을 고른 이유 한 문장","fallbacks":["<key>","<key>"],
+{"understanding_ko":"원본과 지시를 어떻게 이해했는지 1-2문장","situation":"photo_sfw","strategy":"edit|style|reference|txt2img","target_style":"photo|anime|art","aspect":"portrait|landscape|square",
+"model":"<key>","params":{"denoise":0.0,"nai_ref_type":"character","nai_ref_strength":2,"loras":[]},"reason_ko":"이 모델을 고른 이유 한 문장","fallbacks":["<key>","<key>"],
 "use_previous_result":false,"changed":["camera","lighting",...],"target_spec":{"subject":"","outfit":"","pose":"","camera":"","lighting":"","art_style":"","color_palette":"","background":"","mood":""},
 "prompt":"...","tags":"...","negative":"...","edit_instruction":"one English imperative sentence of what to change (for edit models)",
 "memory_add":[],"memory_remove":[],"memory_en":["warm backlight", "..."],"summary_ko":"한 줄 요약"}`;
@@ -125,9 +158,19 @@ function userMsg({ instruction, memory, session, spec, pinned }) {
 
 const REFUSAL = /\b(I can(no|')t|I cannot|I'm sorry|I am sorry|as an AI|I won't|I will not|unable to (help|assist|comply))\b|죄송|도와드릴 수 없/i;
 const split = (id) => { const i = id.indexOf(':'); return [id.slice(0, i), id.slice(i + 1)]; };
-export const AUTEUR_SAFE = ['xai:grok-4.7', 'gemini:gemini-3.5-flash', 'openrouter:nousresearch/hermes-4-405b'];
-export const AUTEUR_ADULT = UNCENSORED_LLMS.map((m) => 'openrouter:' + m);
+// v9: LLM chains follow the live model lists (catalog.js → setLLMs). Grok must be 4.7 or newer (owner rule).
+export const LLMS = { grok: 'grok-4.7', freeVision: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'], freeText: ['nvidia/nemotron-3-ultra-550b-a55b:free'], uncensored: [...UNCENSORED_LLMS], at: 0 };
+export function setLLMs(o) { if (o && typeof o === 'object') for (const k of Object.keys(LLMS)) if (o[k] != null) LLMS[k] = o[k]; return LLMS; }
+export const grokOk = (id) => { const m = /grok-(\d+)(?:\.(\d+))?/.exec(id || ''); return !!m && !/grok-4\.2\d/.test(id) && (+m[1] > 4 || (+m[1] === 4 && +(m[2] || 0) >= 7)); }; // 4.20 is an older line than 4.7
+export function directorChain(adult, freeFirst) {
+  const free = adult ? ['civitai:' + CIV_FREE_LLM] : LLMS.freeVision.map((m) => 'openrouter:' + m);
+  const paid = adult ? LLMS.uncensored.map((m) => 'openrouter:' + m) : [grokOk(LLMS.grok) ? 'xai:' + LLMS.grok : 'xai:grok-4.7', 'gemini:gemini-3.5-flash', 'openrouter:' + LLMS.uncensored[0]];
+  return freeFirst ? [...free, ...paid] : [...paid, ...free];
+}
+export const AUTEUR_SAFE = directorChain(false, false);
+export const AUTEUR_ADULT = directorChain(true, false);
 const VISION_PROV = new Set(['xai', 'gemini']);
+const seesImage = (id) => VISION_PROV.has(id.split(':')[0]) || LLMS.freeVision.some((m) => id === 'openrouter:' + m);
 
 function checkDecision(d, models, pinned) {
   if (!d || typeof d !== 'object') throw new Error('감독 형식 오류');
@@ -147,6 +190,9 @@ function checkDecision(d, models, pinned) {
   d.memory_add = (Array.isArray(d.memory_add) ? d.memory_add : []).map(String);
   d.memory_remove = (Array.isArray(d.memory_remove) ? d.memory_remove : []).map(String);
   d.use_previous_result = !!d.use_previous_result;
+  d.situation = SITUATIONS[d.situation] ? d.situation : (catalogEntry(d.model)?.situations || [])[0] || '';
+  const allowed = new Set(catalogEntry(d.model)?.loras || []);
+  d.params.loras = (Array.isArray(d.params.loras) ? d.params.loras : []).map(String).filter((k) => allowed.has(k)).slice(0, 2);
   d.memory_en = (Array.isArray(d.memory_en) ? d.memory_en : []).map(String).filter((x) => x && x !== '...' && !mentionsMinor(x)).slice(0, 12);
   return d;
 }
@@ -162,13 +208,13 @@ export function enforceMemory(d) {
 }
 
 // Returns { decision, director, vision, spec, skipped }.
-export async function directAuteur(img, instruction, keys, { adult = false, persona = null, memory = [], session = [], pinnedId = null, signal } = {}) {
+export async function directAuteur(img, instruction, keys, { adult = false, persona = null, memory = [], session = [], pinnedId = null, freeFirst = false, signal } = {}) {
   if (mentionsMinor(instruction)) throw new MinorRefusal();
   const models = availableModels(keys, adult);
   if (!models.length) throw new Error('쓸 수 있는 그림 모델 키가 없어요');
   const pinned = pinnedId ? catalogEntry(pinnedId) : null; // owner's manual pick wins (even if censored — his call)
   const list = pinned && !models.includes(pinned) ? [...models, pinned] : models;
-  const sys = SYS(adult, list, pinned, persona);
+  const sys = SYS(adult, list, pinned, persona, freeFirst);
   const skipped = []; let spec = null, vision = null, last;
   const needSpec = async () => {
     if (spec) return spec;
@@ -179,11 +225,11 @@ export async function directAuteur(img, instruction, keys, { adult = false, pers
     return spec;
   };
   if (adult) await needSpec();
-  for (const id of (adult ? AUTEUR_ADULT : AUTEUR_SAFE)) {
+  for (const id of directorChain(adult, freeFirst)) {
     const [prov, model] = split(id);
     if (!keys[prov]) continue;
     try {
-      const direct = !adult && VISION_PROV.has(prov);
+      const direct = !adult && seesImage(id);
       const s = direct ? null : await needSpec();
       const text = userMsg({ instruction, memory, session, spec: s, pinned });
       const content = direct ? [{ type: 'text', text: 'Look at the SOURCE image first, then direct.\n' + text }, { type: 'image_url', image_url: { url: img.dataUrl } }] : text;
@@ -192,7 +238,7 @@ export async function directAuteur(img, instruction, keys, { adult = false, pers
       const d = enforceMemory(checkDecision(extractJSON(t), list, pinned));
       const pos = (d.prompt + ' ' + d.tags).replace(/\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|underage)\w*/gi, '');
       if (adult && mentionsMinor(pos)) throw new MinorRefusal();
-      return { decision: d, director: id, vision: direct ? id + ' (직접 봄)' : vision, spec: spec || { subject: d.target_spec.subject || '', medium: d.target_style }, skipped };
+      return { decision: d, director: id, directorFree: /:free$|^civitai:/.test(id), vision: direct ? id + ' (직접 봄)' : vision, spec: spec || { subject: d.target_spec.subject || '', medium: d.target_style }, skipped };
     } catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; skipped.push(id + ': ' + String(e.message).slice(0, 80)); last = e; }
   }
   throw last || new Error('감독 모델을 쓸 수 없어요 (xAI·Gemini·OpenRouter 키 필요)');
@@ -204,9 +250,16 @@ export function stepsFromDecision(d, keys) {
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const den = clamp(+d.params.denoise || DENOISE[d.strategy], 0.3, 0.92);
   const toStep = (k, first) => {
-    const m = catalogEntry(k); if (!m || !keys[m.id.split(':')[0]]) return null;
+    const m = catalogEntry(k); if (!m || m.kind === 'handoff' || !hasKey(m.id.split(':')[0], keys)) return null;
     const st = d.strategy;
-    if (m.kind === 'civitai') return { id: m.id, kind: 'civitai', strength: first ? den : DENOISE[st], civMode: st === 'txt2img' ? 'txt2img' : 'img2img' };
+    const loras = first ? d.params.loras || [] : [];
+    if (m.kind === 'civitai') return { id: m.id, kind: 'civitai', strength: first ? den : DENOISE[st], civMode: st === 'txt2img' ? 'txt2img' : 'img2img', loras };
+    if (m.kind === 'civgen') {
+      const ops = m.ops || [];
+      const civOp = (first && ['edit', 'variant'].includes(d.params.civ_op) ? d.params.civ_op : st === 'edit' && ops.includes('edit') ? 'edit' : 'variant');
+      return { id: m.id, kind: 'civitai', strength: first ? den : DENOISE[st], civMode: st === 'txt2img' || !ops.some((o) => o === 'variant' || o === 'edit') ? 'txt2img' : 'img2img', civOp, loras };
+    }
+    if (m.kind === 'free_t2i') return { id: m.id, kind: 'free_t2i' };
     if (m.kind === 'nai') {
       const type = ['character', 'character&style', 'style', 'costume'].includes(d.params.nai_ref_type) ? d.params.nai_ref_type : 'character';
       const rs = clamp(+d.params.nai_ref_strength || 2, 0.5, 4);
@@ -221,7 +274,7 @@ export function stepsFromDecision(d, keys) {
   const plan = {
     strategy: d.strategy === 'txt2img' ? 'reference' : d.strategy, target_style: d.target_style, aspect: d.aspect,
     changed: d.changed, target_spec: d.target_spec, prompt: d.prompt, nai_tags: d.tags || d.prompt, negative: d.negative,
-    edit_instruction: d.edit_instruction, summary_ko: d.summary_ko, auteur: true,
+    edit_instruction: d.edit_instruction, summary_ko: d.summary_ko, auteur: true, situation: d.situation, handoff: d.model === 'sub_handoff',
   };
   return { steps, plan };
 }
@@ -243,10 +296,12 @@ function checkCrit(c) {
   return c;
 }
 // resultImg: { dataUrl }. ctx: { instruction, decision, persona, adult }. Returns { critique_ko, score, next, refine, critic }.
-export async function critiqueResult(resultImg, keys, { instruction, decision, persona, adult = false, signal } = {}) {
+export async function critiqueResult(resultImg, keys, { instruction, decision, persona, adult = false, freeFirst = false, signal } = {}) {
   const info = `OWNER INSTRUCTION: ${instruction || '(none)'}\nYOUR PLAN: ${decision?.summary_ko || ''} | model ${decision?.model} | strategy ${decision?.strategy}\nPROMPT USED: ${String(decision?.prompt || '').slice(0, 500)}`;
   const skipped = [];
-  for (const id of (adult ? CRIT_ADULT : CRIT_SAFE)) {
+  const freeV = LLMS.freeVision.map((m) => 'openrouter:' + m);
+  const base = adult ? CRIT_ADULT : [grokOk(LLMS.grok) ? 'xai:' + LLMS.grok : CRIT_SAFE[0], ...CRIT_SAFE.slice(1)];
+  for (const id of (freeFirst ? [...freeV, ...base] : [...base, ...freeV])) {
     const [prov, model] = split(id);
     if (!keys[prov]) continue;
     try {
@@ -257,10 +312,12 @@ export async function critiqueResult(resultImg, keys, { instruction, decision, p
   }
   // Fallback: neutral description by any vision model, then the uncensored text LLM writes the critique in persona.
   const desc = await describeImage(resultImg, keys, signal);
-  for (const m of UNCENSORED_LLMS) {
+  for (const id of [...LLMS.uncensored.map((m) => 'openrouter:' + m), 'civitai:' + CIV_FREE_LLM]) {
+    const [prov, m] = split(id);
+    if (!keys[prov]) continue;
     try {
-      const t = await chat('openrouter', m, [{ role: 'system', content: CRIT_SYS(persona, adult) }, { role: 'user', content: info + '\nRESULT IMAGE (described by a vision model): ' + desc.text }], keys, signal, { temperature: 0.7 });
-      return { ...checkCrit(extractJSON(t)), critic: 'openrouter:' + m + ' (설명: ' + desc.model + ')', skipped };
+      const t = await chat(prov, m, [{ role: 'system', content: CRIT_SYS(persona, adult) }, { role: 'user', content: info + '\nRESULT IMAGE (described by a vision model): ' + desc.text }], keys, signal, { temperature: 0.7 });
+      return { ...checkCrit(extractJSON(t)), critic: id + ' (설명: ' + desc.model + ')', skipped };
     } catch (e) { if (signal?.aborted) throw e; skipped.push(m + ': ' + String(e.message).slice(0, 60)); }
   }
   throw new Error('논평 모델을 쓸 수 없어요');
