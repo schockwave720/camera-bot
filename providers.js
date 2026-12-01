@@ -34,7 +34,29 @@ export const DEFAULT_MODELS = [
 const noOpenAI = (id) => !/(^|\/)openai\/|gpt-image|gpt-5/i.test(id);
 
 // ---------- live model lists (daily refresh) ----------
-export async function listModels(provider, key) {
+function geminiKeys(keys, key) {
+  const out = [];
+  if (keys && keys.gemini) out.push(keys.gemini);
+  else if (key) out.push(key);
+  if (keys && keys.geminiFallback && !out.includes(keys.geminiFallback)) out.push(keys.geminiFallback);
+  return out;
+}
+async function withGeminiKey(keys, key, fn) {
+  const list = geminiKeys(keys, key);
+  if (!list.length) throw new Error(PROVIDERS.gemini.label + ' 키가 없습니다 (설정에서 입력)');
+  let last;
+  for (let i = 0; i < list.length; i++) {
+    try { return await fn(list[i]); }
+    catch (e) {
+      last = e;
+      const m = String(e && e.message || e);
+      if (i === list.length - 1 || !/HTTP 400|HTTP 401|HTTP 403|API_KEY_INVALID|API key not valid|PERMISSION_DENIED/.test(m)) throw e;
+    }
+  }
+  throw last;
+}
+
+export async function listModels(provider, key, allKeys) {
   if (provider === 'wavespeed') {
     const d = await jget('https://api.wavespeed.ai/api/v3/models', { Authorization: 'Bearer ' + key });
     const L = d.data || d;
@@ -47,9 +69,11 @@ export async function listModels(provider, key) {
     return (d.models || d.data || []).map((m) => ({ id: 'xai:' + m.id, label: m.id + ' (xAI)', price: (m.image_price || 0) / 1e10 || undefined }));
   }
   if (provider === 'gemini') {
-    const d = await jget('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': key });
-    return (d.models || []).filter((m) => /image/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map((m) => ({ id: 'gemini:' + m.name.replace('models/', ''), label: (m.displayName || m.name) + ' (Gemini)' }));
+    return withGeminiKey(allKeys, key, async (k) => {
+      const d = await jget('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': k });
+      return (d.models || []).filter((m) => /image/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => ({ id: 'gemini:' + m.name.replace('models/', ''), label: (m.displayName || m.name) + ' (Gemini)' }));
+    });
   }
   if (provider === 'openrouter') {
     const d = await jget('https://openrouter.ai/api/v1/models', {});
@@ -103,15 +127,17 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     throw new Error('xAI: 이미지 없음 ' + JSON.stringify(d).slice(0, 200));
   }
   if (prov === 'gemini') {
-    const d = await jpost(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }],
-      generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: ar } },
-    }, { 'x-goog-api-key': key }, signal);
-    const parts = d.candidates?.[0]?.content?.parts || [];
-    const p = parts.find((x) => x.inlineData || x.inline_data);
-    if (!p) throw new Error('Gemini: 이미지 없음 — ' + (parts.map((x) => x.text).join(' ') || d.candidates?.[0]?.finishReason || JSON.stringify(d).slice(0, 200)));
-    const id = p.inlineData || p.inline_data;
-    return { blob: b64ToBlob(id.data, id.mimeType || id.mime_type || 'image/png'), model: modelId };
+    return withGeminiKey(keys, key, async (k) => {
+      const d = await jpost(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: ar } },
+      }, { 'x-goog-api-key': k }, signal);
+      const parts = d.candidates?.[0]?.content?.parts || [];
+      const p = parts.find((x) => x.inlineData || x.inline_data);
+      if (!p) throw new Error('Gemini: 이미지 없음 — ' + (parts.map((x) => x.text).join(' ') || d.candidates?.[0]?.finishReason || JSON.stringify(d).slice(0, 200)));
+      const id = p.inlineData || p.inline_data;
+      return { blob: b64ToBlob(id.data, id.mimeType || id.mime_type || 'image/png'), model: modelId };
+    });
   }
   if (prov === 'openrouter') {
     const d = await jpost('https://openrouter.ai/api/v1/chat/completions', {

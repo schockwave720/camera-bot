@@ -1,9 +1,13 @@
 // 카메라 봇 — UI. Keys live in memory after PIN unlock; localStorage holds only AES-GCM ciphertext.
 import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform } from './providers.js';
+import { EMBEDDED_VAULT } from './keys.enc.js';
 
 const $ = (id) => document.getElementById(id);
 const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod'];
+const DEFAULT_PIN = '9508';
+const PIN_RE = /^\d{4,}$/;
+const PIN_NEED = 'PIN은 숫자 4자리 이상으로 정해 주세요';
 const ls = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -113,7 +117,7 @@ function pageHidden() { return testHidden == null ? document.hidden : testHidden
 function onVis() {
   clearTimeout(hideTimer);
   hideTimer = null;
-  if (!unlocked || !hasVault()) return;
+  if (!unlocked || !(hasVault() || EMBEDDED_VAULT)) return;
   if (pageHidden()) {
     hideTimer = setTimeout(() => {
       if (pageHidden() && unlocked) lockSession('오래 자리를 비워 자동으로 잠겼어요. PIN을 입력해 주세요.');
@@ -188,15 +192,15 @@ function lockSession(msg) {
   $('btnLock').hidden = true;
   renderModels();
   setStatus(msg || '잠겼어요. PIN을 입력해 주세요.');
-  if (!$('dlgPin').open) unlockVault();
+  if (!$('dlgPin').open) unlockSession();
 }
 
-async function unlockVault() {
-  const tok = localStorage.getItem(LS.vault);
+async function unlockWith(tok, { title, hint, prefill = '' }) {
   if (!tok) return false;
   const r = await promptPin({
-    title: '🔒 잠금 해제',
-    hint: '이 기기에 저장해 둔 키를 쓰려면 PIN을 입력해 주세요.',
+    title,
+    hint,
+    prefill,
     kind: 'decrypt',
     validate: (pin) => openKeys(tok, pin),
   });
@@ -209,14 +213,31 @@ async function unlockVault() {
   setStatus('잠금이 해제됐어요. 사진을 찍거나 골라 주세요.');
   return true;
 }
+async function unlockSession() {
+  if (hasVault()) {
+    return unlockWith(localStorage.getItem(LS.vault), {
+      title: '🔒 잠금 해제',
+      hint: '이 기기에 저장해 둔 키를 쓰려면 PIN을 입력해 주세요.',
+    });
+  }
+  if (EMBEDDED_VAULT) {
+    return unlockWith(EMBEDDED_VAULT, {
+      title: '🔒 잠금 해제',
+      hint: 'PIN을 입력하면 바로 그림을 만들 수 있어요.',
+      prefill: DEFAULT_PIN,
+    });
+  }
+  return false;
+}
+async function unlockVault() { return unlockSession(); }
 
 async function migratePlain(plain) {
   const r = await promptPin({
     title: '🔒 키 암호화',
-    hint: '예전에 저장된 키를 PIN으로 암호화합니다. 다음부터는 이 PIN으로 잠금을 해제해 주세요. 숫자 6자리 이상.',
-    prefill: '950809',
+    hint: '예전에 저장된 키를 PIN으로 암호화합니다. 다음부터는 이 PIN으로 잠금을 해제해 주세요. 숫자 4자리 이상.',
+    prefill: DEFAULT_PIN,
     kind: 'create',
-    validate: async (p) => { if (!/^\d{6,}$/.test(p)) throw new Error('PIN은 숫자 6자리 이상으로 정해 주세요'); return true; },
+    validate: async (p) => { if (!PIN_RE.test(p)) throw new Error(PIN_NEED); return true; },
   });
   if (!r) { setStatus('키를 쓰려면 PIN을 정해서 암호화해 주세요.', true); return false; }
   await persistVault(r.pin, plain);
@@ -254,7 +275,7 @@ async function makeSetupUrl() {
   if (!$('setLinkOn').checked) { toast('먼저 설정 링크 만들기를 켜 주세요'); return null; }
   if (!unlocked) { toast('먼저 PIN으로 잠금을 풀어 주세요'); return null; }
   const pin = $('setPin').value.trim();
-  if (!/^\d{6,}$/.test(pin)) { toast('PIN은 숫자 6자리 이상으로 정해 주세요'); $('setPin').focus(); return null; }
+  if (!PIN_RE.test(pin)) { toast(PIN_NEED); $('setPin').focus(); return null; }
   const payload = collectSetup();
   const n = KEYP.filter((p) => payload.keys[p]).length;
   if (!n) { toast('키를 먼저 입력하거나 저장해 주세요'); return null; }
@@ -337,9 +358,10 @@ async function bootKeys() {
     const imported = await handleSetupLink();
     if (imported) return true;
   }
-  if (hasVault()) return unlockVault();
+  if (hasVault()) return unlockSession();
   const plain = plaintextKeys();
   if (plain) return migratePlain(plain);
+  if (EMBEDDED_VAULT) return unlockSession();
   unlocked = true;
   return true;
 }
@@ -381,7 +403,7 @@ function bindUI() {
   $('btnRefresh').onclick = () => refreshModels(true);
   $('model').onchange = () => lsSet(LS.pick, $('model').value);
   $('btnSettings').onclick = async () => {
-    if (hasVault() && !unlocked) { if (!await unlockVault()) return; }
+    if (!unlocked && (hasVault() || EMBEDDED_VAULT)) { if (!await unlockSession()) return; }
     openSettings();
   };
   $('btnLock').onclick = () => lockSession();
@@ -449,7 +471,7 @@ async function refreshModels(force) {
   const out = []; const errs = [];
   await Promise.all(['wavespeed', 'xai', 'gemini', 'openrouter'].map(async (p) => {
     if (!keys[p]) return;
-    try { out.push(...await listModels(p, keys[p])); } catch (e) { errs.push(p + ': ' + e.message.slice(0, 80)); }
+    try { out.push(...await listModels(p, keys[p], keys)); } catch (e) { errs.push(p + ': ' + e.message.slice(0, 80)); }
   }));
   if (out.length) { models = out; lsSet(LS.models, out); lsSet(LS.modelsAt, Date.now()); }
   renderModels();
@@ -591,7 +613,7 @@ function openSettings() {
   $('dailyCap').value = ls(LS.cap, 3);
   $('setLinkOn').checked = false;
   $('linkBox').hidden = true;
-  $('setPin').value = '950809';
+  $('setPin').value = DEFAULT_PIN;
   $('btnShareLink').hidden = !navigator.share;
   $('btnChangePin').hidden = !(unlocked && hasVault());
   $('dlgSettings').showModal();
@@ -609,10 +631,10 @@ async function saveSettings() {
     $('dlgSettings').close();
     const r = await promptPin({
       title: '🔒 PIN 설정',
-      hint: '키를 암호화해서 이 기기에 저장할 PIN을 정해 주세요. 숫자 6자리 이상. 기본값 950809를 쓰셔도 됩니다.',
-      prefill: '950809',
+      hint: '키를 암호화해서 이 기기에 저장할 PIN을 정해 주세요. 숫자 4자리 이상. 기본값 9508을 쓰셔도 됩니다.',
+      prefill: DEFAULT_PIN,
       kind: 'create',
-      validate: async (p) => { if (!/^\d{6,}$/.test(p)) throw new Error('PIN은 숫자 6자리 이상으로 정해 주세요'); return true; },
+      validate: async (p) => { if (!PIN_RE.test(p)) throw new Error(PIN_NEED); return true; },
     });
     if (!r) return;
     pin = r.pin;
@@ -638,7 +660,7 @@ async function confirmChangePin() {
   const n2 = $('pinNew2').value.trim();
   try { await openKeys(localStorage.getItem(LS.vault), old); }
   catch { $('pinChangeMsg').textContent = '❌ 현재 PIN이 맞지 않아요'; return; }
-  if (!/^\d{6,}$/.test(n1)) { $('pinChangeMsg').textContent = '❌ 새 PIN은 숫자 6자리 이상으로 정해 주세요'; return; }
+  if (!PIN_RE.test(n1)) { $('pinChangeMsg').textContent = '❌ 새 PIN은 숫자 4자리 이상으로 정해 주세요'; return; }
   if (n1 !== n2) { $('pinChangeMsg').textContent = '❌ 새 PIN이 서로 달라요'; return; }
   await persistVault(n1, keys);
   $('pinOld').value = ''; $('pinNew').value = ''; $('pinNew2').value = '';
@@ -646,7 +668,7 @@ async function confirmChangePin() {
   toast('PIN이 변경됐어요');
 }
 function wipeKeys() {
-  if (!confirm('이 기기에 저장된 모든 키를 지울까요? 암호문도 삭제됩니다.')) return;
+  if (!confirm('이 기기에 저장한 키를 지울까요? 다음에 열면 기본 내장 키를 PIN으로 다시 열 수 있어요.')) return;
   keys = {};
   sessionPin = null;
   unlocked = true;
@@ -655,7 +677,7 @@ function wipeKeys() {
   $('btnLock').hidden = true;
   if ($('dlgSettings').open) $('dlgSettings').close();
   renderModels();
-  setStatus('키가 모두 삭제됐어요');
+  setStatus('이 기기에 저장한 키를 삭제했어요. 다시 열면 기본 키를 PIN으로 열 수 있어요.');
 }
 
 // ---------- history (IndexedDB) ----------

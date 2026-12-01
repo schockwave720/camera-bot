@@ -85,7 +85,7 @@
 <dialog id="dlgSettings">
   <form method="dialog" id="formSettings">
     <h2>설정 · API 키</h2>
-    <p class="hint">키는 PIN으로 암호화되어 이 기기 브라우저에만 저장됩니다. 잠금을 푼 동안에만 메모리에서 쓰이고, 저장소와 주소창에는 암호문만 남습니다. 화면에는 끝 4자리만 보입니다.</p>
+    <p class="hint">처음에는 PIN(기본 9508)으로 내장 키를 엽니다. 직접 넣은 키는 이 기기에만 암호화되어 저장되고, 내장 키보다 우선합니다. 잠금을 푼 동안에만 메모리에서 쓰이고, 저장소와 주소창에는 암호문만 남습니다. 화면에는 끝 4자리만 보입니다.</p>
     <div id="keyFields"></div>
     <h3>RunPod Serverless</h3>
     <label>엔드포인트 ID <input id="runpodEndpoint" autocomplete="off" spellcheck="false"></label>
@@ -98,7 +98,7 @@
     <div id="linkBox" hidden>
       <p class="warnbox">⚠️ 이 링크는 <b>API 키(=결제 카드와 같은 비밀번호)</b>를 담고 있어요. <b>단톡방·SNS·스크린샷·공용 PC에 절대 올리지 마세요.</b> PIN은 링크와 <b>다른 방법</b>(전화·직접 말하기)으로 알려 주세요. 상대 기기에서 열고 PIN을 입력하면 키가 암호화되어 저장되고, 그다음에야 주소창에서 지워져요.</p>
       <div class="row pinrow">
-        <input type="password" id="setPin" inputmode="numeric" autocomplete="new-password" value="950809" placeholder="PIN (필수 · 6자리 이상)">
+        <input type="password" id="setPin" inputmode="numeric" autocomplete="new-password" value="9508" placeholder="PIN (필수 · 4자리 이상)">
         <button type="button" id="btnSetupLink">🔗 설정 링크 복사</button>
         <button type="button" id="btnShareLink" hidden>📤 공유</button>
       </div>
@@ -124,7 +124,7 @@
 <dialog id="dlgChangePin">
   <h2>PIN 변경</h2>
   <label>현재 PIN <input type="password" id="pinOld" inputmode="numeric" autocomplete="off"></label>
-  <label>새 PIN <input type="password" id="pinNew" inputmode="numeric" autocomplete="new-password" placeholder="숫자 6자리 이상"></label>
+  <label>새 PIN <input type="password" id="pinNew" inputmode="numeric" autocomplete="new-password" placeholder="숫자 4자리 이상"></label>
   <label>새 PIN 확인 <input type="password" id="pinNew2" inputmode="numeric" autocomplete="new-password"></label>
   <div class="hint" id="pinChangeMsg"></div>
   <div class="row"><button type="button" id="pinChangeOk" class="primary">변경</button><button type="button" id="pinChangeCancel">닫기</button></div>
