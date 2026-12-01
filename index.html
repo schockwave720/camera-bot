@@ -51,6 +51,15 @@
       <textarea id="instr" rows="2" placeholder="원하는 변환을 말하거나 적어 주세요 (예: 모네 그림처럼, 웹툰 주인공으로)"></textarea>
       <button id="btnMic" class="icon mic" aria-label="음성 입력">🎤</button>
     </div>
+    <div id="chips" class="chips" aria-label="빠른 변경"></div>
+    <div id="chipOpts" class="chip-opts" hidden></div>
+    <div class="model-row">
+      <select id="directorMode" aria-label="디렉터 모드" title="🎬 디렉터: 그림을 분석해 프롬프트 자체를 새로 짜서 구도·앵글·복장·광원까지 바꿔요">
+        <option value="auto">🎬 디렉터: 자동 (기본)</option>
+        <option value="on">🎬 디렉터: 항상 켜기</option>
+        <option value="off">⚡ 빠른 편집만 (디렉터 끄기)</option>
+      </select>
+    </div>
     <div class="model-row">
       <select id="adultMode" aria-label="무검열 모드" title="무검열 모드">
         <option value="auto">🔞 무검열: 자동 감지</option>
@@ -63,6 +72,7 @@
       <button id="btnRefresh" class="icon" aria-label="모델 목록 새로고침">🔄</button>
     </div>
     <button id="btnGo" class="go" disabled>✨ 변환하기</button>
+    <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 디렉터 프롬프트만 짜요 (구독 앱으로 보낼 때)">📝 프롬프트만 짜기 (구독 앱용 · 그림 비용 0)</button>
     <div id="status" class="status" role="status"></div>
   </section>
 
@@ -80,6 +90,38 @@
     </div>
     <div id="resMeta" class="meta"></div>
     <details id="resPromptBox" hidden><summary>재작성된 프롬프트 보기</summary><pre id="resPrompt" class="meta"></pre></details>
+  </section>
+
+  <section id="dirBox" class="card" hidden>
+    <h3>🎬 디렉터 시트</h3>
+    <div id="dirSummary" class="dir-summary"></div>
+    <div class="model-row">
+      <label class="mini">전략 <select id="dirStrategy">
+        <option value="reference">🎭 레퍼런스 재창조 (앵글·구도·포즈 크게 변경)</option>
+        <option value="edit">✂️ 편집 (원본 유지 · 작은 변경)</option>
+        <option value="style">🖌️ 스타일 변환 (구도 유지)</option>
+      </select></label>
+      <label class="mini">결과 그림체 <select id="dirTarget">
+        <option value="photo">📷 실사</option><option value="anime">✨ 애니 (NAI V5)</option><option value="art">🎨 회화·3D</option>
+      </select></label>
+    </div>
+    <details id="dirSpecBox"><summary>장면 명세 고치기 (바뀐 항목은 ★)</summary><div id="dirFields" class="dir-fields"></div></details>
+    <label class="mini">최종 프롬프트 (직접 고쳐도 돼요)<textarea id="dirPrompt" rows="6" spellcheck="false"></textarea></label>
+    <details><summary>NAI 태그 · 네거티브</summary>
+      <label class="mini">NAI 태그<textarea id="dirTags" rows="3" spellcheck="false"></textarea></label>
+      <label class="mini">네거티브<textarea id="dirNeg" rows="2" spellcheck="false"></textarea></label>
+    </details>
+    <div class="row"><button id="btnRegen" class="primary">🔁 고친 설정으로 다시 생성</button></div>
+    <div id="dirMeta" class="meta"></div>
+    <h3>📲 구독 앱으로 보내기</h3>
+    <p class="hint">ChatGPT·Gemini·Grok 구독으로 그리기: 프롬프트가 복사되고 앱이 열려요. 사진은 <b>📤 사진+프롬프트 공유</b>로 앱을 고르면 같이 가요 (또는 앱에서 📎로 첨부). API 비용 0원. Claude는 그림 생성 기능이 없어 빠졌어요.</p>
+    <div class="row sub-row">
+      <button id="btnSubShare">📤 사진+프롬프트 공유</button>
+      <a id="subChatGPT" class="sub-btn" target="_blank" rel="noopener">ChatGPT</a>
+      <a id="subGemini" class="sub-btn" target="_blank" rel="noopener">Gemini</a>
+      <a id="subGrok" class="sub-btn" target="_blank" rel="noopener">Grok</a>
+      <button id="btnSubCopy">📋 프롬프트 복사</button>
+    </div>
   </section>
 </main>
 

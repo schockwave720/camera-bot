@@ -79,3 +79,17 @@ RunPod 이용약관상 성인 콘텐츠는 금지입니다.
   - 절대 규칙: 모든 인물은 성인. 지시어·그림 나이 추정·출력에서 미성년자 신호가 보이면 거절.
 - 일반 요청은 그대로 Seedream 5.0 Flash 기본.
 - Civitai 키가 금고에 추가됨(CORS OK). 계정 Buzz가 0이면 `insufficientBuzz`로 건너뜀.
+
+## v6 — 🎬 디렉터 모드 (단순 img2img를 넘어서)
+- **흐름**: 그림 분석 → 장면 명세 JSON(인물 정체성·복장·포즈·구도·카메라 앵글/렌즈/거리·광원 방향/색온도·질감·그림체·노출·색감·배경·분위기) → 디렉터 LLM이 지시를 명세에 합쳐 **프롬프트 자체를 새로 작성** → 전략 선택 → 그림체별 모델 체인.
+- **디렉터 LLM**: 일반 = Grok 4.7 (xAI, 그림 분석+디렉팅 1회 통합 호출, reasoning low) → Gemini 3.5 Flash → Hermes 4 405B. 성인 = Gemini 분석 → OpenRouter 무검열 체인(Hermes 4 405B → Dolphin → Cydonia → Skyfall).
+- **전략**: ✂️ 편집(작은 변경) · 🎭 레퍼런스 재창조(앵글·구도·포즈·복장 크게 변경, 원본은 인물 레퍼런스로만) · 🖌️ 스타일 변환(구도 유지).
+- **모델 라우팅**
+  - 실사: Seedream 5.0 Flash → Nano Banana 2.1 → Gemini 3.1 Flash Image → Grok Imagine → OpenRouter Gemini ("고퀄"이면 Seedream 5.5 → Nano Banana Pro → Gemini 3 Pro → Grok Imagine 2.0)
+  - 애니: **NAI V5 Full Precise Reference** (character / character&style, txt2img 재창조, strength 2~2.5) 또는 img2img+캐릭터 레퍼런스 → 실사 체인 예비
+  - 성인 실사: Qwen-Image Edit 2511 → Z-Image Turbo img2img(0.9) → Wan 2.2 → NAI → RunPod / 성인 애니: NAI V5 Precise Reference → Qwen → Z-Image
+- **NAI Vibe Transfer**: V5에서는 API가 거부함(`encode-vibe` → 400 "This model does not support vibe transfer"). V5는 Precise Reference(캐릭터·스타일·의상)로 대체. V4.5는 규칙상 사용 안 함.
+- **디렉터 시트**: 바뀐 항목 ★ 표시, 항목·프롬프트·NAI 태그·전략·그림체를 고쳐서 🔁 다시 생성(명세를 고치면 디렉터가 프롬프트를 다시 씀).
+- **빠른 칩**: 앵글·광원·복장·클로즈업·그림체·색감·노출(밝기)·포즈·배경.
+- **📲 구독 앱으로 보내기**: 📝 프롬프트만 짜기(그림 비용 0) → ChatGPT(`chatgpt.com/?q=`)·Grok(`grok.com/?q=`)·Gemini 앱 열기 + 프롬프트 자동 복사, 📤 사진+프롬프트 공유(Web Share로 앱 선택). OpenAI API는 쓰지 않음. Claude는 그림 생성 기능이 없어 제외.
+- 디렉터 모드: 자동(기본, 의미 있는 지시면 켜짐) / 항상 / 끄기(⚡ v5 빠른 편집).

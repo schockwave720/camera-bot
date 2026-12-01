@@ -126,7 +126,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
   }
   if (prov === 'wavespeed') {
     const single = opt.single ?? /flux-kontext/.test(model);
-    const body = { prompt, ...(single ? { image: img.dataUrl } : { images: [img.dataUrl] }) };
+    const body = { prompt, ...(single ? { image: img.dataUrl } : { images: [img.dataUrl, ...(opt.extraRefs || [])] }) };
     if (/seedream|nano-banana|qwen-image-3/.test(model)) { body.aspect_ratio = ar; }
     if (/seedream|nano-banana/.test(model)) { body.output_format = 'jpeg'; }
     let d = await jpost('https://api.wavespeed.ai/api/v3/' + model, body, { Authorization: 'Bearer ' + key }, signal);
@@ -169,20 +169,35 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     // NAI V5 Full only. img2img needs width/height multiples of 64 and an image of exactly that size.
     const [w, h] = ar === '1:1' ? [1024, 1024] : img.width > img.height ? [1216, 832] : [832, 1216];
     const src = await img.resize(w, h, 'image/png');
-    const neg = 'child, loli, lowres, bad anatomy, bad hands, text, watermark, signature, blurry, worst quality';
+    const neg = 'child, loli, lowres, bad anatomy, bad hands, text, watermark, signature, blurry, worst quality' + (opt.negative ? ', ' + opt.negative : '');
     const tags = opt.naiPrompt || prompt;
+    const ref = opt.naiRef; // { type: 'character' | 'character&style' | 'style' | 'costume' | 'character_mainoutfit', strength: 0-5 }
+    const txt = ref && opt.naiAction === 'generate';
+    const [W, H] = opt.size || [w, h];
     const params = {
       params_version: 4, width: w, height: h, scale: 5.5, sampler: 'k_euler_ancestral', steps: 28,
       seed: Math.floor(Math.random() * 2 ** 32), n_samples: 1, ucPreset: 0, qualityToggle: true, noise_schedule: 'karras', cfg_rescale: 0,
-      image: src.b64, strength: opt.strength ?? 0.7, noise: 0, extra_noise_seed: Math.floor(Math.random() * 2 ** 32),
+      ...(txt ? {} : { image: src.b64, strength: opt.strength ?? 0.7, noise: 0, extra_noise_seed: Math.floor(Math.random() * 2 ** 32) }),
       prompt: tags, negative_prompt: neg,
       v4_prompt: { caption: { base_caption: tags, char_captions: [] }, use_coords: false, use_order: true },
       v4_negative_prompt: { caption: { base_caption: neg, char_captions: [] }, use_coords: false, use_order: true },
     };
+    if (txt) { params.width = W; params.height = H; }
+    if (ref) {
+      // NAI V5 Precise Reference (Vibe Transfer is not supported on V5 — the API returns 400 for encode-vibe).
+      const rs = await img.resize(...(txt ? fitRef(img.width, img.height) : [w, h]), 'image/png');
+      Object.assign(params, {
+        director_reference_images: [rs.b64],
+        director_reference_descriptions: [{ caption: { base_caption: ref.type || 'character&style', char_captions: [] }, legacy_uc: false }],
+        director_reference_strength_values: [ref.strength ?? 2],
+        director_reference_secondary_strength_values: [0],
+        director_reference_information_extracted: [1],
+      });
+    }
     const r = await fetch('https://image.novelai.net/ai/generate-image', {
       method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/zip' },
-      body: JSON.stringify({ input: tags, model: 'nai-diffusion-5-full', action: 'img2img', parameters: params }),
+      body: JSON.stringify({ input: tags, model: 'nai-diffusion-5-full', action: txt ? 'generate' : 'img2img', parameters: params }),
     });
     if (!r.ok) throw new Error('NovelAI HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
     const png = await unzipFirst(new Uint8Array(await r.arrayBuffer()));
@@ -226,7 +241,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
 }
 
 // ---------- adult (무검열) mode ----------
-export const ADULT_RE = /음란|야하게|야한|야시|섹시|에로|누드|노출|벗(겨|기|은|어)|알몸|나체|속옷|란제리|가슴|엉덩이|관능|선정|19금|성인|헐벗|nsfw|nude|naked|erotic|sexy|lewd|topless|explicit|hentai|porn|lingerie|seductive|sensual/i;
+export const ADULT_RE = /음란|야하게|야한|야시|섹시|에로|누드|노출(?!\s*(값|보정|을?\s*(밝|어둡|올|내|낮|높|줄|늘)|이?\s*(밝|어둡|과다|부족|오버|언더)))|벗(겨|기|은|어)|알몸|나체|속옷|란제리|가슴|엉덩이|관능|선정|19금|성인|헐벗|nsfw|nude|naked|erotic|sexy|lewd|topless|explicit|hentai|porn|lingerie|seductive|sensual/i;
 export const MINOR_RE = /미성년|어린\s*(이|아이|애|여자|소녀)|아동|유아|초등|중학생|고등학생|여고생|여중생|남고생|남중생|교복\s*소녀|로리|쇼타|loli|shota|child|children|\bkids?\b|minor|underage|\bteen|schoolgirl|schoolboy|preteen|\b(1[0-7]|[1-9])\s*(살|세|yo|years?\s*old)\b|열(한|두|세|네|다섯|여섯|일곱)?\s*살/i;
 export const isAdultRequest = (t) => ADULT_RE.test(t || '');
 export const mentionsMinor = (t) => MINOR_RE.test(t || '');
@@ -258,7 +273,15 @@ TAGS: 25-45 comma-separated NovelAI/Danbooru tags (start with e.g. 1girl, solo, 
 
 const REFUSAL_RE = /\b(I can(no|')t|I cannot|I'm sorry|I am sorry|as an AI|I won't|I will not|not able to (help|assist)|cannot (help|assist|comply)|unable to (help|assist|comply))\b|죄송|도와드릴 수 없|할 수 없습니다/i;
 
-async function chat(prov, model, messages, keys, signal, extra = {}) {
+export async function chat(prov, model, messages, keys, signal, extra = {}) {
+  if (prov === 'xai') {
+    if (!keys.xai) throw new Error('xAI 키 없음');
+    const d = await jpost('https://api.x.ai/v1/chat/completions', { model, messages, temperature: extra.temperature ?? 0.7, max_tokens: extra.maxTokens || 1800,
+      ...(extra.json ? { response_format: { type: 'json_object' } } : {}), ...(/^grok-4\.(7|[89])|^grok-[5-9]/.test(model) ? { reasoning_effort: extra.effort || 'low' } : {}) }, { Authorization: 'Bearer ' + keys.xai }, signal);
+    const t = (d.choices?.[0]?.message?.content || '').trim();
+    if (!t) throw new Error(model + ' 응답 없음');
+    return t;
+  }
   if (prov === 'gemini') {
     return withGeminiKey(keys, keys.gemini, async (k) => {
       const parts = []; let sys = '';
@@ -273,7 +296,7 @@ async function chat(prov, model, messages, keys, signal, extra = {}) {
         ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}),
         contents: [{ role: 'user', parts }],
         safetySettings: ['HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT'].map((category) => ({ category, threshold: 'BLOCK_NONE' })),
-        generationConfig: { temperature: extra.temperature ?? 0.4, maxOutputTokens: 4096 },
+        generationConfig: { temperature: extra.temperature ?? 0.4, maxOutputTokens: 4096, ...(extra.json ? { responseMimeType: 'application/json' } : {}) },
       }, { 'x-goog-api-key': k }, signal);
       const t = (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
       if (!t) throw new Error('Gemini 응답 없음 (' + (d.candidates?.[0]?.finishReason || d.promptFeedback?.blockReason || '?') + ')');
@@ -281,7 +304,7 @@ async function chat(prov, model, messages, keys, signal, extra = {}) {
     });
   }
   if (!keys.openrouter) throw new Error('OpenRouter 키 없음');
-  const d = await jpost('https://openrouter.ai/api/v1/chat/completions', { model, messages, temperature: extra.temperature ?? 0.9, max_tokens: 900 },
+  const d = await jpost('https://openrouter.ai/api/v1/chat/completions', { model, messages, temperature: extra.temperature ?? 0.9, max_tokens: extra.maxTokens || 900 },
     { Authorization: 'Bearer ' + keys.openrouter, 'X-Title': 'Camera Bot' }, signal);
   const t = (d.choices?.[0]?.message?.content || '').trim();
   if (!t) throw new Error(model + ' 응답 없음');
@@ -347,6 +370,12 @@ export function adultChain(style, keys) {
   const order = style === 'anime' ? [...nai, ...ws, ...rp, ...civ] : [...ws, ...rp, ...nai, ...civ];
   return order.filter((id) => !!keys[id.split(':')[0]]);
 }
+export function extractJSON(t) {
+  const s = String(t || '').replace(/^```(json)?|```$/gim, '');
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('JSON 없음');
+  return JSON.parse(s.slice(a, b + 1));
+}
 export const FILTER_RE = /nsfw|safety|moderat|content.?(policy|filter)|policy|blocked|sensitive|inappropriate|filtered|prohibit|violat|insufficientBuzz/i;
 
 // ---------- RunPod templates ----------
@@ -379,6 +408,7 @@ export function findImage(o, depth = 0) {
 }
 
 // ---------- helpers ----------
+export function fitRef(w, h) { const r = w / h; return r > 1.15 ? [1216, 832] : r < 0.87 ? [832, 1216] : [1024, 1024]; }
 export function fitSize(w, h, max) {
   const s = Math.min(1, max / Math.max(w, h));
   return [Math.max(256, Math.round(w * s / 64) * 64), Math.max(256, Math.round(h * s / 64) * 64)];

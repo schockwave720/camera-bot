@@ -1,9 +1,10 @@
 // 카메라 봇 — UI. Keys live in memory after PIN unlock; localStorage holds only AES-GCM ciphertext.
 import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE } from './providers.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
+import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE } from './director.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk' };
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
@@ -394,6 +395,8 @@ window.__cbTest = {
   hasSource: () => !!src,
   sourceSize: () => (src ? [src.width, src.height] : null),
   lastRun: () => lastRun,
+  subPrompt: () => subPrompt(),
+  subLinks: () => ({ chatgpt: $('subChatGPT').href, gemini: $('subGemini').href, grok: $('subGrok').href }),
 };
 
 function bindUI() {
@@ -409,6 +412,14 @@ function bindUI() {
   $('camClose').onclick = closeCam; $('camShutter').onclick = snap; $('camFlip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; openCam(); };
   $('btnMic').onclick = mic;
   $('btnGo').onclick = go;
+  $('btnPlanOnly').onclick = () => go({ planOnly: true });
+  $('btnRegen').onclick = regen;
+  $('directorMode').value = ls(LS.director, 'auto');
+  $('directorMode').onchange = () => lsSet(LS.director, $('directorMode').value);
+  $('btnSubShare').onclick = subShare;
+  $('btnSubCopy').onclick = async () => { try { await copyText(subPrompt()); toast('📋 프롬프트를 복사했어요'); } catch { toast('복사 실패'); } };
+  for (const id of ['subChatGPT', 'subGemini', 'subGrok']) $(id).addEventListener('click', () => { copyText(subPrompt()).then(() => toast('📋 프롬프트 복사됨 → 앱에서 붙여넣고 사진을 📎 첨부하세요')).catch(() => {}); });
+  renderChips();
   $('btnRefresh').onclick = () => refreshModels(true);
   $('model').onchange = () => lsSet(LS.pick, $('model').value);
   $('btnSettings').onclick = async () => {
@@ -499,6 +510,7 @@ async function setSource(blob, opt = {}) {
     src = { blob: jb, mime: 'image/jpeg', dataUrl, b64: dataUrl.split(',')[1], width: w, height: h,
       resize: async (W, H, type = 'image/png') => { const c2 = new OffscreenCanvas(W, H); const g = c2.getContext('2d'); coverDraw(g, bmp, W, H); const b = await c2.convertToBlob({ type, quality: 0.92 }); const d = await blobToDataUrl(b); return { b64: d.split(',')[1], mime: type, dataUrl: d }; } };
     $('srcPreview').src = dataUrl; $('srcPreview').hidden = false;
+    if (!opt.keepDirector) { dir = null; $('dirBox').hidden = true; }
     updateGo(); setStatus((opt.via ? opt.via + ' ' : '') + '그림 준비됨. 스타일을 고르거나 말해 주세요.');
   } catch (e) { setStatus('사진을 읽지 못했어요: ' + e.message, true); }
 }
@@ -556,7 +568,7 @@ function naiTags() {
   const n = style != null ? STYLES[style][0].replace(/^\S+\s/, '') : '';
   return [NAI_TAGS[n] || 'anime style, illustration', $('instr').value.trim(), 'masterpiece, best quality, very aesthetic'].filter(Boolean).join(', ');
 }
-function updateGo() { $('btnGo').disabled = !src || (style == null && !$('instr').value.trim()); }
+function updateGo() { $('btnGo').disabled = !src || (style == null && !$('instr').value.trim()); $('btnPlanOnly').disabled = !src; }
 let lastRun = null;
 function wantAdult() {
   const m = $('adultMode').value;
@@ -587,8 +599,15 @@ async function runOne(id, prompt, naiPrompt, strength) {
   if (blob && await looksBlank(blob)) throw new Error('safety filter: 검은 화면(검열됨)');
   return { ...r, blob, meta };
 }
-async function go() {
+function useDirector(instr, adult) {
+  const m = $('directorMode').value;
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  return wantsDirector(instr, style != null) || (adult && !!instr);
+}
+async function go(opt = {}) {
   if (ctrl) { ctrl.abort(); return; }
+  if (opt.planOnly || useDirector($('instr').value.trim(), wantAdult())) return goDirector(opt);
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요. 키가 없으면 ⚙️ 설정에서 넣어 주세요.', true); return; }
   const instr = $('instr').value.trim();
   const adult = wantAdult();
@@ -830,3 +849,177 @@ async function thumb(blob) {
 
 // ---------- status ----------
 function setStatus(t, err) { const s = $('status'); s.textContent = t; s.classList.toggle('err', !!err); }
+
+// ---------- 🎬 director mode (v6) ----------
+const HQ_RE2 = /고퀄|고품질|최고|디테일|정교|극사실|hq|high quality|best|ultra|프로|pro\b/i;
+const ANIME_RE = /애니|만화|웹툰|일러|지브리|anime|manga|hentai|2d|셀\s*화/i;
+let dir = null; // { spec, plan, director, vision, instr, adult }
+function renderChips() {
+  const box = $('chips'), opts = $('chipOpts'); box.textContent = '';
+  CHIPS.forEach(([name, list], i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
+    b.onclick = () => {
+      const open = !opts.hidden && opts.dataset.i === String(i);
+      [...box.children].forEach((c) => c.classList.remove('on'));
+      if (open) { opts.hidden = true; return; }
+      b.classList.add('on'); opts.dataset.i = String(i); opts.textContent = '';
+      for (const o of list) {
+        const ob = document.createElement('button'); ob.type = 'button'; ob.textContent = o;
+        ob.onclick = () => { const label = name.replace(/^\S+\s/, '').replace('노출', '밝기'); const cur = $('instr').value.trim(); $('instr').value = (cur ? cur + ', ' : '') + label + ': ' + o; updateGo(); toast('➕ ' + o); };
+        opts.appendChild(ob);
+      }
+      opts.hidden = false;
+    };
+    box.appendChild(b);
+  });
+}
+function stepMeta(id) { return [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {}; }
+async function runStep(step, plan) {
+  const id = step.id.split('#')[0];
+  const meta = stepMeta(id);
+  const r = await transform(id, promptFor(step, plan), src, keys, {
+    signal: ctrl.signal, single: meta.single, naiPrompt: plan.nai_tags || plan.prompt, strength: step.strength,
+    naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' ? plan.negative : undefined,
+  });
+  let blob = r.blob;
+  if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
+  if (blob && await looksBlank(blob)) throw new Error('safety filter: 검은 화면(검열됨)');
+  return { ...r, blob, meta, model: step.id.includes('#ref') ? 'nai:nai-diffusion-5-full (Precise Reference ' + step.naiRef.type + ')' : step.id.includes('#i2iref') ? 'nai:nai-diffusion-5-full (img2img+캐릭터 레퍼런스)' : r.model };
+}
+function stepLabel(step) {
+  if (step.id.includes('#ref')) return 'NAI V5 캐릭터 레퍼런스 재창조';
+  if (step.id.includes('#i2iref')) return 'NAI V5 img2img + 캐릭터 레퍼런스';
+  return stepMeta(step.id).label || step.id;
+}
+async function goDirector(opt = {}) {
+  if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요.', true); return; }
+  let instr = $('instr').value.trim();
+  if (style != null) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
+  const adult = wantAdult();
+  if (adult && mentionsMinor(instr)) { setStatus('❌ 미성년자로 보이는 요청은 성인 변환을 하지 않아요. 모든 인물은 성인이어야 해요.', true); lastRun = { adult, director: true, refused: 'minor' }; return; }
+  if (adult && !adultConsent()) { setStatus('무검열 모드를 취소했어요.'); return; }
+  ctrl = new AbortController(); const t0 = Date.now(); const secs = () => Math.round((Date.now() - t0) / 1000);
+  $('btnGo').textContent = '⏹ 취소';
+  let label = ''; const tick = setInterval(() => setStatus(`⏳ ${label} ${secs()}초`), 1000);
+  try {
+    label = '🎬 그림 분석 + 디렉팅 중…'; setStatus('⏳ ' + label);
+    let d = null; const skipped = [];
+    if (!adult && keys.xai) { try { d = await directFromImage(src, instr, keys, { signal: ctrl.signal }); } catch (e) { if (ctrl.signal.aborted) throw e; skipped.push('grok-4.7 통합: ' + String(e.message).slice(0, 60)); } }
+    if (!d) {
+      label = '🎬 그림 분석 중 (장면 명세)…';
+      const a = await analyzeScene(src, keys, { adult, signal: ctrl.signal }); skipped.push(...a.skipped);
+      if (adult) checkAdultSpec(a.spec);
+      label = adult ? '🔞🎬 무검열 디렉터가 프롬프트 짜는 중…' : '🎬 디렉터가 프롬프트 짜는 중…';
+      const p = await directPlan(a.spec, instr, keys, { adult, signal: ctrl.signal, hint: ANIME_RE.test(instr) ? 'The owner wants an anime/illustration result (target_style "anime").' : '' });
+      skipped.push(...p.skipped);
+      d = { spec: a.spec, plan: p.plan, director: p.director, vision: a.model, skipped };
+    } else d.skipped = skipped;
+    if (adult) checkAdultSpec(d.spec);
+    if (ANIME_RE.test(instr) && !/실사|photo/i.test(instr)) d.plan.target_style = 'anime';
+    dir = { ...d, instr, adult };
+    renderDirector();
+    if (opt.planOnly) { lastRun = { director: true, planOnly: true, adult, plan: d.plan, vision: d.vision, directorModel: d.director, secs: secs() }; setStatus(`📝 프롬프트 완성 (${secs()}초) · 아래 🎬 디렉터 시트에서 구독 앱으로 보내거나 고쳐서 생성하세요.`); return; }
+    await generateFromPlan(t0, (l) => { label = l; });
+  } catch (e) {
+    lastRun = { adult, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null };
+    setStatus('❌ ' + (e.message || e), true);
+  } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
+}
+function checkAdultSpec(spec) {
+  const age = typeof spec.apparent_age === 'number' ? spec.apparent_age : parseInt(spec.apparent_age, 10);
+  if (Number.isFinite(age) && age < 18) throw new MinorRefusal('원본 그림 속 인물이 미성년자로 보여서 성인 변환은 하지 않아요.');
+  if (mentionsMinor(String(spec.subject || ''))) throw new MinorRefusal('원본 그림에 미성년자로 보이는 인물이 있어서 성인 변환은 하지 않아요.');
+}
+async function generateFromPlan(t0, setLabel) {
+  const secs = () => Math.round((Date.now() - t0) / 1000);
+  const { plan, adult } = dir;
+  const hq = HQ_RE2.test(dir.instr || '');
+  let chain = directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
+  const picked = $('model').value;
+  if (picked !== 'auto') chain = [{ id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
+  if (!chain.length) throw new Error('사용할 수 있는 키가 없어요.');
+  const u = usageToday(); const cap = +ls(LS.cap, 3);
+  const tried = []; let r = null, lastErr = null;
+  for (const step of chain) {
+    const meta = stepMeta(step.id.split('#')[0]);
+    if (cap > 0 && u.usd + (+meta.price || 0) > cap) { lastErr = new Error(`오늘 비용 한도 $${cap} 도달.`); break; }
+    setLabel(`${adult ? '🔞' : ''}🎬 ${stepLabel(step)} 로 생성 중…`); setStatus('⏳ ' + stepLabel(step));
+    try { r = await runStep(step, plan); break; }
+    catch (e) { if (ctrl.signal.aborted) throw e; tried.push(`${stepLabel(step)}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류 ' + String(e.message).slice(0, 60)}`); lastErr = e; }
+  }
+  if (!r) throw lastErr || new Error('생성 실패');
+  if (result?.objectUrl) URL.revokeObjectURL(result.objectUrl);
+  result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt: plan.prompt, adult, llm: dir.director, tried, director: true };
+  lastRun = { adult, director: true, model: r.model, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
+  showResult(); addUsage(+r.meta.price || 0);
+  $('dirMeta').textContent = `그림 모델: ${r.model} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
+  setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
+  if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr: dir.instr, style: '🎬', before: await thumb(src.blob), after: r.blob });
+}
+const STRAT_KO = { reference: '레퍼런스 재창조', edit: '편집', style: '스타일 변환' };
+function renderDirector() {
+  const { plan, spec } = dir;
+  $('dirBox').hidden = false;
+  $('dirSummary').textContent = `🎬 ${STRAT_KO[plan.strategy]} · ${({ photo: '실사', anime: '애니', art: '회화·3D' })[plan.target_style]} — ${plan.summary_ko || ''}`;
+  $('dirStrategy').value = plan.strategy; $('dirTarget').value = plan.target_style;
+  $('dirPrompt').value = plan.prompt; $('dirTags').value = plan.nai_tags; $('dirNeg').value = plan.negative;
+  const box = $('dirFields'); box.textContent = '';
+  for (const [k, ko] of SPEC_FIELDS) {
+    const l = document.createElement('label'); const chg = plan.changed.includes(k) || (plan.target_spec[k] && spec[k] && plan.target_spec[k] !== spec[k]);
+    l.className = chg ? 'chg' : ''; l.textContent = (chg ? '★ ' : '') + ko;
+    const i = document.createElement('input'); i.dataset.k = k; i.value = valStr(plan.target_spec[k] ?? spec[k] ?? '');
+    i.title = '원본: ' + valStr(spec[k] ?? ''); l.appendChild(i); box.appendChild(l);
+  }
+  updateSubLinks();
+}
+const valStr = (v) => (v && typeof v === 'object' ? Object.values(v).join(', ') : String(v ?? ''));
+async function regen() {
+  if (!dir || !src) { setStatus('먼저 🎬 디렉터로 한 번 만들어 주세요.', true); return; }
+  if (ctrl) { ctrl.abort(); return; }
+  const plan = dir.plan;
+  const edited = {}; let specChanged = false;
+  for (const i of $('dirFields').querySelectorAll('input')) { edited[i.dataset.k] = i.value; if (i.value !== valStr(plan.target_spec[i.dataset.k] ?? dir.spec[i.dataset.k] ?? '')) specChanged = true; }
+  const promptChanged = $('dirPrompt').value.trim() !== plan.prompt;
+  plan.strategy = $('dirStrategy').value; plan.target_style = $('dirTarget').value;
+  plan.nai_tags = $('dirTags').value.trim(); plan.negative = $('dirNeg').value.trim();
+  ctrl = new AbortController(); const t0 = Date.now(); $('btnRegen').textContent = '⏹ 취소';
+  let label = '🎬 다시 생성 준비…'; setStatus('⏳ ' + label); const tick = setInterval(() => setStatus(`⏳ ${label} ${Math.round((Date.now() - t0) / 1000)}초`), 1000);
+  try {
+    if (specChanged && !promptChanged) {
+      label = '🎬 고친 명세로 프롬프트 다시 짜는 중…';
+      const p = await directPlan(dir.spec, dir.instr, keys, { adult: dir.adult, signal: ctrl.signal, compose: { ...plan, target_spec: edited } });
+      p.plan.strategy = plan.strategy; p.plan.target_style = plan.target_style; p.plan.target_spec = edited;
+      p.plan.changed = [...new Set([...plan.changed, ...SPEC_FIELDS.map((f) => f[0]).filter((k) => edited[k] !== valStr(dir.spec[k] ?? ''))])];
+      dir.plan = p.plan; dir.director = p.director;
+    } else {
+      plan.prompt = $('dirPrompt').value.trim(); plan.target_spec = edited;
+    }
+    renderDirector();
+    await generateFromPlan(t0, (l) => { label = l; });
+    lastRun.regen = specChanged && !promptChanged ? 'spec' : promptChanged ? 'prompt' : 'same';
+  } catch (e) { setStatus('❌ ' + (e.message || e), true); lastRun = { ...(lastRun || {}), error: e.message }; }
+  finally { clearInterval(tick); ctrl = null; $('btnRegen').textContent = '🔁 고친 설정으로 다시 생성'; }
+}
+// ---------- 📲 subscribed apps (ChatGPT / Gemini / Grok web or app; no API) ----------
+function subPrompt() {
+  const p = dir ? ($('dirPrompt').value.trim() || dir.plan.prompt) : buildPrompt();
+  const strat = dir?.plan.strategy || 'edit';
+  const lead = strat === 'reference'
+    ? 'Create a new image. Use the attached photo only as a reference for the person (keep the same face, hair and identity), but change everything else as described: '
+    : strat === 'style' ? 'Restyle the attached image, keeping its composition and the person\'s identity: ' : 'Edit the attached image: ';
+  return lead + p;
+}
+function updateSubLinks() {
+  const q = encodeURIComponent(subPrompt().slice(0, 1800));
+  $('subChatGPT').href = 'https://chatgpt.com/?q=' + q;
+  $('subGemini').href = 'https://gemini.google.com/app';
+  $('subGrok').href = 'https://grok.com/?q=' + q;
+}
+async function subShare() {
+  const text = subPrompt();
+  try { await copyText(text); } catch { /* ignore */ }
+  const f = src ? new File([src.blob], 'camera-bot-source.jpg', { type: 'image/jpeg' }) : null;
+  const data = f && navigator.canShare?.({ files: [f], text }) ? { files: [f], text } : { text };
+  if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  toast('📋 프롬프트를 복사했어요. ChatGPT·Gemini·Grok 앱에 붙여넣고 사진을 첨부하세요.');
+}
