@@ -55,11 +55,27 @@
     <div id="chipOpts" class="chip-opts" hidden></div>
     <div class="model-row">
       <select id="directorMode" aria-label="디렉터 모드" title="🎬 디렉터: 그림을 분석해 프롬프트 자체를 새로 짜서 구도·앵글·복장·광원까지 바꿔요">
-        <option value="auto">🎬 디렉터: 자동 (기본)</option>
+        <option value="ai">🎬 AI 감독 모드 (기본 · 감독이 모델까지 고르고 논평)</option>
+        <option value="auto">🎬 디렉터: 자동 (v6 · 모델은 규칙대로)</option>
         <option value="on">🎬 디렉터: 항상 켜기</option>
         <option value="off">⚡ 빠른 편집만 (디렉터 끄기)</option>
       </select>
     </div>
+    <details id="auteurPanel" class="auteur-panel">
+      <summary>🎭 감독 페르소나 · 🧠 감독 메모리</summary>
+      <label class="mini">감독 페르소나 <select id="personaSel"></select></label>
+      <div id="personaCustom" class="persona-custom" hidden>
+        <input id="pcName" placeholder="이름 (예: 🍷 와인바 사진가)">
+        <input id="pcStyle" placeholder="스타일 (예: 어두운 재즈바, 필름 그레인)">
+        <input id="pcTaste" placeholder="취향 (예: 성숙한 여인, 붉은 조명, 실크)">
+        <input id="pcTone" placeholder="논평 말투 (예: 느긋하고 농염한 반말)">
+      </div>
+      <div id="personaDesc" class="meta"></div>
+      <div class="mini">🧠 감독 메모리 (항상 반영 · 눌러서 고치기, ×로 삭제 · 지시에 "기억해: …"라고 쓰면 자동 저장)</div>
+      <div id="memChips" class="chips mem-chips"></div>
+      <div class="model-row"><input id="memAdd" placeholder="예: 항상 따뜻한 역광"><button id="btnMemAdd" class="icon">＋</button><button id="btnSessReset" class="icon" title="이번 대화 맥락 지우기 (메모리는 유지)">🧹</button></div>
+      <div id="sessInfo" class="meta"></div>
+    </details>
     <div class="model-row">
       <select id="adultMode" aria-label="무검열 모드" title="무검열 모드">
         <option value="auto">🔞 무검열: 자동 감지</option>
@@ -97,6 +113,12 @@
       <button id="btnShare">📤 공유</button>
       <button id="btnSave">💾 저장</button>
       <button id="btnAgain">🔁 이 결과로 더</button>
+    </div>
+    <div id="critBox" class="crit-box" hidden>
+      <div id="critChoice" class="crit-choice"></div>
+      <div id="critText" class="crit-text"></div>
+      <div id="critChips" class="chips"></div>
+      <div class="row"><button id="btnRefine" class="primary">🔁 감독이 스스로 한 번 더</button></div>
     </div>
     <div id="resMeta" class="meta"></div>
     <details id="resPromptBox" hidden><summary>재작성된 프롬프트 보기</summary><pre id="resPrompt" class="meta"></pre></details>

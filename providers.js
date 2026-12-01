@@ -98,7 +98,9 @@ async function civitaiRun(modelId, prompt, img, key, opt) {
     width: w, height: h, clipSkip: meta.clipSkip, seed: Math.floor(Math.random() * 2 ** 31), outputFormat: 'jpeg', quantity: 1, batchSize: 1,
   };
   if (!txt) { input.sourceImage = (await img.resize(w, h, 'image/jpeg')).dataUrl; input.sourceImageDenoiseStrenght = Math.min(0.95, Math.max(0.2, opt.strength ?? 0.6)); }
-  const body = { allowMatureContent: adult, ...(adult ? { currencies: ['yellow'] } : {}), tags: ['camera-bot'], steps: [{ $type: 'textToImage', name: 'gen', input }] };
+  // nsfwLevel must be set explicitly: otherwise the ceiling follows the (usually SFW) source image and mature results come back
+  // blocked with reason AboveInputNSFWCeiling (seen 2026-12-01).
+  const body = { allowMatureContent: adult, nsfwLevel: adult ? 'xxx' : 'pg13', ...(adult ? { currencies: ['yellow'] } : {}), tags: ['camera-bot'], steps: [{ $type: 'textToImage', name: 'gen', input }] };
   const H = { Authorization: 'Bearer ' + key };
   let d;
   try { d = await jpost(CIV_API + '?wait=0', body, H, signal); } catch (e) { throw civErr(e); }
@@ -115,7 +117,7 @@ async function civitaiRun(modelId, prompt, img, key, opt) {
   if (d.status !== 'succeeded') throw new Error(`Civitai 생성 실패 (${d.status}) — Buzz는 보통 자동 환불돼요`);
   const im = d.steps?.[0]?.output?.images?.[0];
   if (!im) throw new Error('Civitai: 이미지 없음');
-  if (im.blockedReason || im.available === false || !im.url) throw new Error('Civitai blocked: ' + (im.blockedReason || '이미지 차단됨(성인 콘텐츠 감지)') + (adult ? '' : ' → 🔞 무검열 모드로 다시'));
+  if (im.blockedReason || im.available === false || !im.url) throw new Error('Civitai blocked: ' + (im.blockedReason || '이미지 차단됨') + (adult ? ' (성인 등급 상한 초과 — Buzz는 이미 쓰였어요)' : ' → 성인 콘텐츠로 판정됨, 🔞 무검열 모드로 다시'));
   const r = await fetch(im.url, { signal });
   if (!r.ok) throw new Error('Civitai 이미지 받기 실패 HTTP ' + r.status);
   return { blob: await r.blob(), model: modelId.split('#')[0], buzz, workflowId: d.id, mode: txt ? 'txt2img' : 'img2img ' + input.sourceImageDenoiseStrenght, size: [w, h] };
@@ -304,7 +306,7 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
 }
 
 // ---------- adult (무검열) mode ----------
-export const ADULT_RE = /음란|야하게|야한|야시|섹시|에로|누드|노출(?!\s*(값|보정|을?\s*(밝|어둡|올|내|낮|높|줄|늘)|이?\s*(밝|어둡|과다|부족|오버|언더)))|벗(겨|기|은|어)|알몸|나체|속옷|란제리|가슴|엉덩이|관능|선정|19금|성인|헐벗|nsfw|nude|naked|erotic|sexy|lewd|topless|explicit|hentai|porn|lingerie|seductive|sensual/i;
+export const ADULT_RE = /음란|노골|야하게|야한|야시|섹시|에로|누드|노출(?!\s*(값|보정|을?\s*(밝|어둡|올|내|낮|높|줄|늘)|이?\s*(밝|어둡|과다|부족|오버|언더)))|벗(겨|기|은|어)|알몸|나체|속옷|란제리|가슴|엉덩이|관능|선정|19금|성인|헐벗|nsfw|nude|naked|erotic|sexy|lewd|topless|explicit|hentai|porn|lingerie|seductive|sensual/i;
 export const MINOR_RE = /미성년|어린\s*(이|아이|애|여자|소녀)|아동|유아|초등|중학생|고등학생|여고생|여중생|남고생|남중생|교복\s*소녀|로리|쇼타|loli|shota|child|children|\bkids?\b|minor|underage|\bteen|schoolgirl|schoolboy|preteen|\b(1[0-7]|[1-9])\s*(살|세|yo|years?\s*old)\b|열(한|두|세|네|다섯|여섯|일곱)?\s*살/i;
 export const isAdultRequest = (t) => ADULT_RE.test(t || '');
 export const mentionsMinor = (t) => MINOR_RE.test(t || '');

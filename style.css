@@ -72,3 +72,9 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 .dir-fields input{font-size:13px;padding:6px}
 .sub-row{align-items:stretch}.sub-btn{flex:1;text-align:center;text-decoration:none;color:var(--fg);background:#2a2f3b;border-radius:12px;padding:10px 12px}
 #dirBox[hidden]{display:none}
+
+.auteur-panel{margin-bottom:8px;background:#161922;border-radius:12px;padding:8px}.auteur-panel summary{cursor:pointer;color:var(--acc)}
+.persona-custom{display:grid;gap:6px;margin:6px 0}.mini{font-size:13px;color:var(--mut);display:block;margin:6px 0 4px}
+.mem-chips button{font-size:13px;padding:5px 10px;border-radius:16px;background:#2b2440}.mem-chips button .x{margin-left:6px;color:#ff9b9b}
+.crit-box{margin-top:10px;background:#161922;border-radius:12px;padding:10px}.crit-choice{font-size:13px;color:var(--acc);margin-bottom:6px;white-space:pre-wrap}
+.crit-text{white-space:pre-wrap;line-height:1.55}#critChips button{font-size:13px;padding:6px 10px;border-radius:16px;margin:6px 6px 0 0}

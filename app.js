@@ -2,9 +2,10 @@
 import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE, civitaiMeta } from './providers.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
 import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wantsDirector, CHIPS, SPEC_FIELDS, ASPECT_SIZE, CIV_STRENGTH } from './director.js';
+import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry } from './auteur.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director', civMode: 'cb.civMode' };
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
@@ -346,6 +347,8 @@ const STYLES = [
 const NAI_TAGS = { '지브리풍': 'studio ghibli style, anime screencap, painted background', '애니': 'anime style, cel shading, clean lineart', '웹툰': 'webtoon, korean manhwa style', '카툰': 'cartoon, thick outlines, flat color' };
 
 let models = ls(LS.models, DEFAULT_MODELS);
+let sessionTurns = []; let prevResultImg = null; let lastCritique = null;
+try { sessionTurns = JSON.parse(sessionStorage.getItem('cb.dirSession') || '[]'); } catch { sessionTurns = []; }
 let src = null;      // { blob, b64, mime, dataUrl, width, height, resize }
 let result = null;   // { blob, url, objectUrl, model, prompt }
 let style = null;    // index into STYLES
@@ -416,7 +419,8 @@ function bindUI() {
   $('btnRegen').onclick = regen;
   $('civMode').value = ls(LS.civMode, 'auto');
   $('civMode').onchange = () => lsSet(LS.civMode, $('civMode').value);
-  $('directorMode').value = ls(LS.director, 'auto');
+  $('directorMode').value = ls(LS.director, 'ai');
+  bindAuteur();
   $('directorMode').onchange = () => lsSet(LS.director, $('directorMode').value);
   $('btnSubShare').onclick = subShare;
   $('btnSubCopy').onclick = async () => { try { await copyText(subPrompt()); toast('📋 프롬프트를 복사했어요'); } catch { toast('복사 실패'); } };
@@ -477,7 +481,7 @@ function renderStyles() {
 function renderModels() {
   const sel = $('model'); const prev = ls(LS.pick, 'auto'); sel.textContent = '';
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
-  add('auto', '🤖 자동 선택 (저렴한 기본 · "고퀄"이라 쓰면 상위 모델)');
+  add('auto', '🎬 AI 감독이 고름 (기본) · 직접 고르면 그 모델 고정');
   const seen = new Set();
   for (const m of [...DEFAULT_MODELS, ...models]) {
     const p = m.id.split(':')[0];
@@ -501,18 +505,22 @@ async function refreshModels(force) {
 }
 
 // ---------- source image ----------
+// Image object used by every provider: { blob, b64, mime, dataUrl, width, height, resize(W,H,type) }.
+async function makeImg(blob) {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  const s = Math.min(1, 1536 / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
+  const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const jb = await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+  const dataUrl = await blobToDataUrl(jb);
+  return { blob: jb, mime: 'image/jpeg', dataUrl, b64: dataUrl.split(',')[1], width: w, height: h,
+    resize: async (W, H, type = 'image/png') => { const c2 = new OffscreenCanvas(W, H); const g = c2.getContext('2d'); coverDraw(g, bmp, W, H); const b = await c2.convertToBlob({ type, quality: 0.92 }); const d = await blobToDataUrl(b); return { b64: d.split(',')[1], mime: type, dataUrl: d }; } };
+}
 async function setSource(blob, opt = {}) {
   try {
-    const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-    const s = Math.min(1, 1536 / Math.max(bmp.width, bmp.height));
-    const w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
-    const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(bmp, 0, 0, w, h);
-    const jb = await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
-    const dataUrl = await blobToDataUrl(jb);
-    src = { blob: jb, mime: 'image/jpeg', dataUrl, b64: dataUrl.split(',')[1], width: w, height: h,
-      resize: async (W, H, type = 'image/png') => { const c2 = new OffscreenCanvas(W, H); const g = c2.getContext('2d'); coverDraw(g, bmp, W, H); const b = await c2.convertToBlob({ type, quality: 0.92 }); const d = await blobToDataUrl(b); return { b64: d.split(',')[1], mime: type, dataUrl: d }; } };
-    $('srcPreview').src = dataUrl; $('srcPreview').hidden = false;
-    if (!opt.keepDirector) { dir = null; $('dirBox').hidden = true; }
+    src = await makeImg(blob);
+    $('srcPreview').src = src.dataUrl; $('srcPreview').hidden = false;
+    if (!opt.keepDirector) { dir = null; $('dirBox').hidden = true; resetSession(); }
     updateGo(); setStatus((opt.via ? opt.via + ' ' : '') + '그림 준비됨. 스타일을 고르거나 말해 주세요.');
   } catch (e) { setStatus('사진을 읽지 못했어요: ' + e.message, true); }
 }
@@ -594,10 +602,10 @@ async function looksBlank(blob) {
   } catch { return false; }
 }
 // Civitai 변형 강도: auto = 전략별 기본값, 숫자 = img2img denoise, txt2img = 원본 없이 새로 그리기.
-function civOpts(id, strength, onLabel) {
+function civOpts(id, strength, onLabel, stepMode) {
   if (!/^civitai:/.test(id)) return {};
   const m = $('civMode')?.value || 'auto';
-  const o = { civMode: m === 'txt2img' ? 'txt2img' : 'img2img', onProgress: (p) => { civLive = p; onLabel?.(p); } };
+  const o = { civMode: m === 'txt2img' ? 'txt2img' : stepMode || 'img2img', onProgress: (p) => { civLive = p; onLabel?.(p); } };
   if (/^0\.\d+$/.test(m)) o.strength = +m; else o.strength = strength ?? 0.6;
   return o;
 }
@@ -626,6 +634,7 @@ function useDirector(instr, adult) {
 }
 async function go(opt = {}) {
   if (ctrl) { ctrl.abort(); return; }
+  if ($('directorMode').value === 'ai') return goAuteur(opt);
   if (opt.planOnly || useDirector($('instr').value.trim(), wantAdult())) return goDirector(opt);
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요. 키가 없으면 ⚙️ 설정에서 넣어 주세요.', true); return; }
   const instr = $('instr').value.trim();
@@ -734,7 +743,7 @@ function bindDrop() {
   });
 }
 function showResult() {
-  $('imgBefore').src = src.dataUrl; $('imgAfter').src = result.objectUrl;
+  $('imgBefore').src = (dir?.genSrc || src).dataUrl; $('imgAfter').src = result.objectUrl;
   $('slider').value = 0; $('beforeWrap').style.clipPath = 'inset(0 100% 0 0)';
   $('result').hidden = false;
   $('resMeta').textContent = (result.adult ? '🔞 무검열 · ' : '') + '그림 모델: ' + result.model + (result.llm ? ' · 프롬프트: ' + result.llm : '') + (result.tried?.length ? ' · 예비 전환: ' + result.tried.join(', ') : '') + ' · 슬라이더로 전/후 비교';
@@ -899,10 +908,10 @@ async function runStep(step, plan, onLabel) {
   const id = step.id.split('#')[0];
   const meta = stepMeta(id);
   const civ = step.kind === 'civitai' || /^civitai:/.test(id);
-  const r = await transform(id, promptFor(step, plan), src, keys, {
+  const r = await transform(id, promptFor(step, plan), dir?.genSrc || src, keys, {
     signal: ctrl.signal, single: meta.single, naiPrompt: plan.nai_tags || plan.prompt, strength: step.strength,
     naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' || civ ? plan.negative : undefined,
-    adult: !!dir?.adult, ...(civ ? civOpts(id, step.strength, onLabel) : {}),
+    adult: !!dir?.adult, ...(civ ? civOpts(id, step.strength, onLabel, step.civMode) : {}),
   });
   let blob = r.blob;
   if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
@@ -957,9 +966,9 @@ async function generateFromPlan(t0, setLabel) {
   const secs = () => Math.round((Date.now() - t0) / 1000);
   const { plan, adult } = dir;
   const hq = HQ_RE2.test(dir.instr || '');
-  let chain = directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
+  let chain = dir.ai && dir.steps?.length ? [...dir.steps] : directorChain(plan, keys, { adult, hq, sourceMedium: dir.spec.medium || 'photo' });
   const picked = $('model').value;
-  if (picked !== 'auto') chain = [/^civitai:/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
+  if (picked !== 'auto' && !(dir.ai && catalogEntry(picked))) chain = [/^civitai:/.test(picked) ? { id: picked, kind: 'civitai', strength: CIV_STRENGTH[plan.strategy] ?? 0.65 } : { id: picked, kind: /image-to-image$|^runpod/.test(picked) ? 'img2img' : /^nai:/.test(picked) ? 'nai' : 'edit', strength: 0.8 }, ...chain.filter((x) => x.id !== picked)];
   if (!chain.length) throw new Error('사용할 수 있는 키가 없어요.');
   const u = usageToday(); const cap = +ls(LS.cap, 3);
   const tried = []; let r = null, lastErr = null;
@@ -976,7 +985,7 @@ async function generateFromPlan(t0, setLabel) {
   lastRun = { adult, director: true, model: r.model, buzz: r.buzz ?? null, civMode: r.mode || null, workflowId: r.workflowId || null, directorModel: dir.director, vision: dir.vision, strategy: plan.strategy, targetStyle: plan.target_style, changed: plan.changed, plan, spec: dir.spec, tried, skipped: dir.skipped, secs: secs() };
   showResult(); addUsage(+r.meta.price || 0, r.buzz);
   $('dirMeta').textContent = `그림 모델: ${r.model}${r.buzz != null ? ` · ⚡${r.buzz} Buzz · ${r.mode}` : ''} · 디렉터: ${dir.director} · 분석: ${dir.vision}` + (tried.length ? ' · 예비 전환: ' + tried.join(', ') : '');
-  setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${r.buzz != null ? ` · ⚡${r.buzz} Buzz` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
+  if (dir.ai) setStatus('⏳ 🎬 감독이 결과를 보는 중…'); else setStatus(`✅ 완료 (${secs()}초) · 🎬 ${STRAT_KO[plan.strategy]}${r.buzz != null ? ` · ⚡${r.buzz} Buzz` : ''}${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
   if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr: dir.instr, style: '🎬', before: await thumb(src.blob), after: r.blob });
 }
 const STRAT_KO = { reference: '레퍼런스 재창조', edit: '편집', style: '스타일 변환' };
@@ -1046,3 +1055,120 @@ async function subShare() {
   if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
   toast('📋 프롬프트를 복사했어요. ChatGPT·Gemini·Grok 앱에 붙여넣고 사진을 첨부하세요.');
 }
+
+// ---------- 🎬 AI 감독 모드 (v8) ----------
+// One director listens, decides the model, instructs, critiques, and remembers standing preferences.
+function saveSession() { try { sessionStorage.setItem('cb.dirSession', JSON.stringify(sessionTurns.slice(-6))); } catch {} renderSessInfo(); }
+function resetSession() { sessionTurns = []; prevResultImg = null; lastCritique = null; saveSession(); if ($('critBox')) $('critBox').hidden = true; }
+function renderSessInfo() { const e = $('sessInfo'); if (e) e.textContent = sessionTurns.length ? `이번 대화: ${sessionTurns.length}번째 결과까지 기억 중 (후속 지시는 이어서 반영)` : '이번 대화: 새로 시작'; }
+function memory() { return ls(LS.mem, []); }
+function setMemory(L) { lsSet(LS.mem, L); renderMemory(); }
+function renderMemory() {
+  const box = $('memChips'); if (!box) return; box.textContent = '';
+  const L = memory();
+  if (!L.length) { const sp = document.createElement('span'); sp.className = 'meta'; sp.textContent = '(아직 없음)'; box.appendChild(sp); }
+  L.forEach((m, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.i = i; b.textContent = '🧠 ' + m;
+    const x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.dataset.del = i; b.appendChild(x);
+    b.onclick = (e) => {
+      const L2 = memory();
+      if (e.target.dataset.del != null) { L2.splice(+e.target.dataset.del, 1); setMemory(L2); return; }
+      const v = prompt('감독 메모리 고치기 (비우면 삭제)', L2[i]); if (v == null) return;
+      if (v.trim()) L2[i] = v.trim(); else L2.splice(i, 1); setMemory(mergeMemory([], L2));
+    };
+    box.appendChild(b);
+  });
+}
+function currentPersona() {
+  const id = ls(LS.persona, 'painter');
+  if (id === 'custom') { const c = ls(LS.personaCustom, {}); return { id, name: c.name || '✍️ 내 감독', style: c.style || '', taste: c.taste || '', tone: c.tone || '' }; }
+  return PERSONAS.find((p) => p.id === id) || PERSONAS[0];
+}
+function renderPersona() {
+  const sel = $('personaSel'); const id = ls(LS.persona, 'painter');
+  if (!sel.options.length) for (const p of PERSONAS) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); }
+  sel.value = id; $('personaCustom').hidden = id !== 'custom';
+  const c = ls(LS.personaCustom, {}); $('pcName').value = c.name || ''; $('pcStyle').value = c.style || ''; $('pcTaste').value = c.taste || ''; $('pcTone').value = c.tone || '';
+  const p = currentPersona(); $('personaDesc').textContent = p.id === 'custom' && !p.style ? '이름·스타일·취향·말투를 적어 주세요.' : `${p.name} — 스타일: ${p.style} · 취향: ${p.taste} · 말투: ${p.tone}`;
+}
+function bindAuteur() {
+  renderPersona(); renderMemory(); renderSessInfo();
+  $('personaSel').onchange = () => { lsSet(LS.persona, $('personaSel').value); renderPersona(); };
+  for (const id of ['pcName', 'pcStyle', 'pcTaste', 'pcTone']) $(id).oninput = () => { lsSet(LS.personaCustom, { name: $('pcName').value, style: $('pcStyle').value, taste: $('pcTaste').value, tone: $('pcTone').value }); const p = currentPersona(); $('personaDesc').textContent = `${p.name} — 스타일: ${p.style} · 취향: ${p.taste} · 말투: ${p.tone}`; };
+  $('btnMemAdd').onclick = () => { const v = $('memAdd').value.trim(); if (!v) return; if (mentionsMinor(v)) { toast('미성년 관련 내용은 기억하지 않아요'); return; } setMemory(mergeMemory(memory(), [v])); $('memAdd').value = ''; };
+  $('btnSessReset').onclick = () => { resetSession(); toast('대화 맥락을 지웠어요 (메모리는 그대로)'); };
+  $('btnRefine').onclick = () => { if (lastCritique?.refine) goAuteur({}, { instr: lastCritique.refine, refine: true }); };
+}
+function costLine(r, step) {
+  if (r.buzz != null) return `⚡${r.buzz} Buzz`;
+  if (/^nai:/.test(r.model || '')) return step?.naiRef && step.naiAction === 'generate' ? 'NAI Anlas: 레퍼런스 +5' : 'NAI Anlas: 레퍼런스 +5 (img2img)';
+  const p = +(stepMeta(String(r.model || '').split(' ')[0]).price || 0); return p ? `~$${p.toFixed(3)}` : '';
+}
+function renderAuteur(d, r, crit) {
+  const m = catalogEntry(r.model) || catalogEntry(d.decision.model);
+  const used = r.model;
+  const chosen = catalogEntry(d.decision.model);
+  const switched = chosen && !String(used).startsWith(chosen.id.split('#')[0]);
+  $('critBox').hidden = false;
+  $('critChoice').textContent = `🎬 ${currentPersona().name} 감독의 선택: ${stepMeta(chosen?.id || used).label || chosen?.k || used}`
+    + (switched ? `\n→ 예비로 전환해서 씀: ${stepMeta(String(used).split(' ')[0]).label || used}` : '')
+    + `\n이유: ${d.decision.reason_ko || '-'}\n전략: ${({ edit: '✂️ 편집', style: '🖌️ 스타일', reference: '🎭 재창조', txt2img: '🆕 새로 그리기' })[d.decision.strategy]}`
+    + `${d.genSrc !== src ? ' · 직전 결과를 원본으로 사용' : ''} · 비용 ${costLine(r, dir.steps?.[0]) || '-'}`;
+  $('critText').textContent = crit ? `💬 ${crit.critique_ko}  (자평 ${crit.score}/10)` : '💬 (논평을 못 받았어요)';
+  const box = $('critChips'); box.textContent = '';
+  for (const n of crit?.next || []) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '👉 ' + n; b.onclick = () => { $('instr').value = n; updateGo(); goAuteur(); }; box.appendChild(b); }
+  $('btnRefine').hidden = !crit?.refine; $('btnRefine').title = crit?.refine || '';
+}
+async function goAuteur(opt = {}, ov = {}) {
+  if (ctrl) { ctrl.abort(); return; }
+  if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요.', true); return; }
+  if (!src) { setStatus('먼저 그림을 넣어 주세요.', true); return; }
+  let instr = ov.refine ? '(감독 자체 보완 — 직전 결과를 이어서) ' + ov.instr : ov.instr ?? $('instr').value.trim();
+  if (style != null && !ov.refine) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
+  const mode = $('adultMode').value;
+  const lastAdult = !!sessionTurns[sessionTurns.length - 1]?.adult;
+  const adult = mode === 'on' || (mode === 'auto' && (isAdultRequest(instr) || lastAdult || memory().some((m) => isAdultRequest(m))));
+  if (mentionsMinor(instr)) { setStatus('❌ 미성년자로 보이는 요청은 하지 않아요. 모든 인물은 성인이어야 해요.', true); lastRun = { adult, auteur: true, refused: 'minor' }; return; }
+  if (adult && !adultConsent()) { setStatus('무검열 모드를 취소했어요.'); return; }
+  // "기억해: …" is always a standing preference — store before directing so it applies now.
+  const explicit = ov.refine ? [] : explicitMemories(instr);
+  if (explicit.length) setMemory(mergeMemory(memory(), explicit));
+  const persona = currentPersona();
+  ctrl = new AbortController(); const t0 = Date.now(); const secs = () => Math.round((Date.now() - t0) / 1000);
+  $('btnGo').textContent = '⏹ 취소';
+  let label = ''; const tick = setInterval(() => setStatus(`⏳ ${label} ${secs()}초`), 1000);
+  try {
+    label = `🎬 ${persona.name} 감독이 그림을 보고 구상 중…`; setStatus('⏳ ' + label);
+    const picked = $('model').value;
+    const a = await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: picked !== 'auto' ? picked : null, signal: ctrl.signal });
+    const d = a.decision;
+    const memBefore = memory();
+    // Director proposes standing prefs; accept them only when the OWNER signalled permanence (never from self-refine rounds).
+    const standing = !ov.refine && /항상|앞으로|늘\s|매번|계속|기억|언제나|always|remember|from now on/i.test(instr);
+    const revoke = !ov.refine && /잊어|그만|하지\s*마|빼\s*줘|없애|forget|stop/i.test(instr);
+    d.memory_add = standing ? d.memory_add : []; d.memory_remove = revoke ? d.memory_remove : [];
+    setMemory(mergeMemory(memBefore, [...d.memory_add, ...explicit], d.memory_remove));
+    const { steps, plan } = stepsFromDecision(d, keys);
+    const genSrc = d.use_previous_result && prevResultImg ? prevResultImg : src;
+    dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc };
+    renderDirector();
+    if (opt.planOnly) { lastRun = { auteur: true, director: true, planOnly: true, adult, decision: d, directorModel: a.director, secs: secs() }; setStatus(`📝 감독 구상 완료 (${secs()}초) · ${d.summary_ko}`); return; }
+    await generateFromPlan(t0, (l) => { label = l; });
+    const gen = lastRun;
+    label = `🎬 ${persona.name} 감독이 결과를 보는 중…`;
+    let crit = null;
+    try { crit = await critiqueResult({ dataUrl: await blobToDataUrl(result.blob) }, keys, { instruction: instr, decision: d, persona, adult, signal: ctrl.signal }); }
+    catch (e) { if (ctrl.signal.aborted) throw e; crit = null; }
+    lastCritique = crit;
+    prevResultImg = await makeImg(result.blob);
+    sessionTurns.push({ instr, adult, modelK: d.model, model: gen.model, prompt: d.prompt, critique: crit?.critique_ko || '' }); saveSession();
+    renderAuteur(dir, { model: gen.model, buzz: gen.buzz }, crit);
+    lastRun = { ...gen, auteur: true, persona: persona.id, decision: { model: d.model, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
+      usedPrevious: genSrc !== src, critique: crit, memory: memory(), memoryBefore: memBefore, explicitMemory: explicit, sessionLen: sessionTurns.length, refine: !!ov.refine, secs: secs() };
+    setStatus(`✅ 완료 (${secs()}초) · 🎬 ${persona.name}: ${catalogEntry(d.model)?.k || d.model}${gen.buzz != null ? ' · ⚡' + gen.buzz + ' Buzz' : ''}${gen.tried?.length ? ' · 예비 전환: ' + gen.tried.join(', ') : ''}`);
+  } catch (e) {
+    lastRun = { adult, auteur: true, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null };
+    setStatus('❌ ' + (e.message || e), true);
+  } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
+}
+Object.assign(window.__cbTest, { memory: () => memory(), session: () => sessionTurns.map((t) => ({ instr: t.instr, modelK: t.modelK, adult: t.adult })), critique: () => lastCritique });
