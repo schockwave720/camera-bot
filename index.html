@@ -35,10 +35,8 @@
 
 <main>
   <section id="pick" class="card">
-    <div class="pick-row">
-      <button id="btnLive" class="big" title="이 앱 화면 안에서 바로 찍기 (앞/뒤 전환)">📸 앱 안 카메라</button>
-      <label class="big file small" title="폰에 깔린 기본 카메라 앱을 열어서 찍기">📱 폰 카메라 앱<input id="fileCamera" type="file" accept="image/*" capture="environment" hidden></label>
-      <label class="big file">🖼️ 갤러리<input id="fileGallery" type="file" accept="image/*" hidden></label>
+    <div class="pick-row two">
+      <label class="big file" title="카메라로 찍거나 갤러리에서 고르기 (폰이 고르는 창을 띄워요)">📷 사진 올리기<input id="fileGallery" type="file" accept="image/*" hidden></label>
       <button id="btnPaste" class="big" type="button" title="복사해 둔 그림·캡처를 재료로 쓰기">📋 붙여넣기</button>
     </div>
     <div id="pasteZone" class="paste-zone" contenteditable="true" spellcheck="false" aria-label="그림 붙여넣기 칸">여기를 길게 눌러 붙여넣기 · PC는 Ctrl+V · 그림 끌어다 놓기</div>
@@ -46,19 +44,47 @@
   </section>
 
   <section class="card">
-    <div id="styles" class="styles"></div>
     <div class="prompt-row">
-      <textarea id="instr" rows="2" placeholder="원하는 변환을 말하거나 적어 주세요 (예: 모네 그림처럼, 웹툰 주인공으로)"></textarea>
+      <textarea id="instr" rows="3" placeholder="무엇을 원하는지 자유롭게 (예: 비 오는 밤 도쿄 골목의 영화 포스터처럼 · 더 관능적인 화보로 · NAI 애니로)"></textarea>
       <button id="btnMic" class="icon mic" aria-label="음성 입력">🎤</button>
     </div>
-    <div id="chips" class="chips" aria-label="빠른 변경"></div>
-    <div id="chipOpts" class="chip-opts" hidden></div>
+    <button id="btnGo" class="go" disabled>✨ 그리기</button>
+    <button id="btnFallback" type="button" class="fallback" hidden>🔁 다른 모델로 대신 그리기</button>
+    <button id="btnUncensor" type="button" class="uncensor" hidden>🔓 무검열 모델로 다시</button>
+    <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 감독이 ChatGPT·Gemini(Nano Banana)·Grok Imagine용 프롬프트를 각각 짜요">📲 구독 앱용 프롬프트만 (ChatGPT · Nano Banana · Grok · 비용 0)</button>
+    <div id="status" class="status" role="status"></div>
+    <details id="advanced" class="advanced">
+      <summary>⚙️ 고급 — 모델 고정 · 무검열 · 페르소나 · 그림체 · 강도</summary>
+      <div id="styles" class="styles"></div>
+      <div id="chips" class="chips" aria-label="빠른 변경"></div>
+      <div id="chipOpts" class="chip-opts" hidden></div>
+    <div class="model-row">
+      <select id="adultMode" aria-label="무검열 모드" title="무검열 모드">
+        <option value="auto">🔞 무검열: 자동 감지</option>
+        <option value="on">🔞 무검열: 항상 켜기</option>
+        <option value="off">🔞 무검열: 끄기</option>
+      </select>
+    </div>
+    <div class="model-row">
+      <select id="model" aria-label="모델"></select>
+      <button id="btnRefresh" class="icon" aria-label="모델 목록 새로고침">🔄</button>
+    </div>
     <div class="model-row">
       <select id="directorMode" aria-label="디렉터 모드" title="🎬 디렉터: 그림을 분석해 프롬프트 자체를 새로 짜서 구도·앵글·복장·광원까지 바꿔요">
         <option value="ai">🎬 AI 감독 모드 (기본 · 감독이 모델까지 고르고 논평)</option>
         <option value="auto">🎬 디렉터: 자동 (v6 · 모델은 규칙대로)</option>
         <option value="on">🎬 디렉터: 항상 켜기</option>
         <option value="off">⚡ 빠른 편집만 (디렉터 끄기)</option>
+      </select>
+    </div>
+    <div class="model-row">
+      <select id="civMode" aria-label="Civitai 변형 강도" title="Civitai(SDXL) 모델일 때만: img2img 변형 강도(denoise) 또는 원본 없이 새로 그리기">
+        <option value="auto">⚡ Civitai 변형: 자동 (전략별)</option>
+        <option value="0.4">⚡ Civitai img2img 약하게 (0.4 · 원본 유지)</option>
+        <option value="0.55">⚡ Civitai img2img 보통 (0.55)</option>
+        <option value="0.7">⚡ Civitai img2img 강하게 (0.7)</option>
+        <option value="0.85">⚡ Civitai img2img 아주 강하게 (0.85)</option>
+        <option value="txt2img">⚡ Civitai 새로 그리기 (txt2img · 원본 안 씀)</option>
       </select>
     </div>
     <details id="auteurPanel" class="auteur-panel">
@@ -80,31 +106,7 @@
       <div id="catInfo" class="meta"></div>
       <details><summary>🆓 무료 옵션과 한계</summary><ul id="freeInfo" class="meta free-info"></ul></details>
     </details>
-    <div class="model-row">
-      <select id="adultMode" aria-label="무검열 모드" title="무검열 모드">
-        <option value="auto">🔞 무검열: 자동 감지</option>
-        <option value="on">🔞 무검열: 항상 켜기</option>
-        <option value="off">🔞 무검열: 끄기</option>
-      </select>
-    </div>
-    <div class="model-row">
-      <select id="model" aria-label="모델"></select>
-      <button id="btnRefresh" class="icon" aria-label="모델 목록 새로고침">🔄</button>
-    </div>
-    <div class="model-row">
-      <select id="civMode" aria-label="Civitai 변형 강도" title="Civitai(SDXL) 모델일 때만: img2img 변형 강도(denoise) 또는 원본 없이 새로 그리기">
-        <option value="auto">⚡ Civitai 변형: 자동 (전략별)</option>
-        <option value="0.4">⚡ Civitai img2img 약하게 (0.4 · 원본 유지)</option>
-        <option value="0.55">⚡ Civitai img2img 보통 (0.55)</option>
-        <option value="0.7">⚡ Civitai img2img 강하게 (0.7)</option>
-        <option value="0.85">⚡ Civitai img2img 아주 강하게 (0.85)</option>
-        <option value="txt2img">⚡ Civitai 새로 그리기 (txt2img · 원본 안 씀)</option>
-      </select>
-    </div>
-    <button id="btnGo" class="go" disabled>✨ 변환하기</button>
-    <button id="btnFallback" type="button" class="fallback" hidden>🔁 다른 모델로 대신 그리기</button>
-    <button id="btnPlanOnly" class="plan-only" disabled title="그림은 만들지 않고 디렉터 프롬프트만 짜요 (구독 앱으로 보낼 때)">📝 프롬프트만 짜기 (구독 앱용 · 그림 비용 0)</button>
-    <div id="status" class="status" role="status"></div>
+    </details>
   </section>
 
   <section id="result" class="card" hidden>
@@ -133,6 +135,7 @@
   <section id="dirBox" class="card" hidden>
     <h3>🎬 디렉터 시트</h3>
     <div id="dirSummary" class="dir-summary"></div>
+    <div id="dirIdea" class="dir-idea" hidden></div>
     <div class="model-row">
       <label class="mini">전략 <select id="dirStrategy">
         <option value="reference">🎭 레퍼런스 재창조 (앵글·구도·포즈 크게 변경)</option>
@@ -152,7 +155,7 @@
     <div class="row"><button id="btnRegen" class="primary">🔁 고친 설정으로 다시 생성</button></div>
     <div id="dirMeta" class="meta"></div>
     <h3>📲 구독 앱으로 보내기</h3>
-    <p class="hint">ChatGPT·Gemini·Grok 구독으로 그리기: 프롬프트가 복사되고 앱이 열려요. 사진은 <b>📤 사진+프롬프트 공유</b>로 앱을 고르면 같이 가요 (또는 앱에서 📎로 첨부). API 비용 0원. Claude는 그림 생성 기능이 없어 빠졌어요.</p>
+    <p class="hint">ChatGPT(GPT Image)·Gemini(Nano Banana)·Grok Imagine 구독으로 그리기: 감독이 앱마다 맞춘 프롬프트가 복사되고 앱이 열려요. 사진은 <b>📤 사진+프롬프트 공유</b>로 앱을 고르면 같이 가요 (또는 앱에서 📎로 첨부). API 비용 0원. Claude는 그림 생성 기능이 없어 빠졌어요.</p>
     <div class="row sub-row">
       <button id="btnSubShare">📤 사진+프롬프트 공유</button>
       <a id="subChatGPT" class="sub-btn" target="_blank" rel="noopener">ChatGPT</a>
@@ -160,6 +163,7 @@
       <a id="subGrok" class="sub-btn" target="_blank" rel="noopener">Grok</a>
       <button id="btnSubCopy">📋 프롬프트 복사</button>
     </div>
+    <button id="btnSubUncensor" type="button" class="uncensor">🔓 앱이 거절했나요? 같은 구상으로 무검열 모델로 다시</button>
   </section>
 </main>
 

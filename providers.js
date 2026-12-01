@@ -373,17 +373,27 @@ export async function transform(modelId, prompt, img, keys, opt = {}) {
     const body = { input: tags, model: NAI_MODEL, action: txt ? 'generate' : 'img2img', parameters: params };
     if (body.model !== 'nai-diffusion-5-full' || model.split('#')[0] !== 'nai-diffusion-5-full') throw new Error('NAI 모델 필드가 nai-diffusion-5-full이 아님 (' + body.model + ') — 보내지 않았어요');
     opt.onSend?.({ model: body.model, action: body.action, reference: !!ref, width: params.width, height: params.height });
-    const r = await fetch('https://image.novelai.net/ai/generate-image', {
-      method: 'POST', signal,
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/zip' },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) {
-      const t = await r.text(); let msg = t;
-      try { const j = JSON.parse(t); msg = j.message || j.error || t; } catch { /* plain text */ }
-      throw new Error(`NovelAI V5 HTTP ${r.status}: ${String(msg).replace(/\s+/g, ' ').slice(0, 160)}`);
-    }
-    const png = await unzipFirst(new Uint8Array(await r.arrayBuffer()));
+    // v11: hard timeout so a stalled NAI request can never hang the app (reported as one line, no fallback).
+    const tc = new AbortController(); const NAI_MS = opt.naiTimeoutMs || 120000;
+    const timer = setTimeout(() => tc.abort(), NAI_MS); signal?.addEventListener('abort', () => tc.abort(), { once: true });
+    let r, buf;
+    try {
+      r = await fetch('https://image.novelai.net/ai/generate-image', {
+        method: 'POST', signal: tc.signal,
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/zip' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) {
+        const t = await r.text(); let msg = t;
+        try { const j = JSON.parse(t); msg = j.message || j.error || t; } catch { /* plain text */ }
+        throw new Error(`NovelAI V5 HTTP ${r.status}: ${String(msg).replace(/\s+/g, ' ').slice(0, 160)}`);
+      }
+      buf = new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      if (tc.signal.aborted && !signal?.aborted) throw new Error(`NovelAI V5 시간 초과 (${Math.round(NAI_MS / 1000)}초 응답 없음)`);
+      throw e;
+    } finally { clearTimeout(timer); }
+    const png = await unzipFirst(buf);
     // The PNG carries NovelAI's own tEXt "Source" (e.g. "NovelAI Diffusion V5 81E2A1BD") — proof of which model drew it.
     const source = pngText(png).Source || '';
     if (source && !/Diffusion V5\b/.test(source)) throw new Error('NovelAI 응답 모델이 V5가 아님: ' + source);

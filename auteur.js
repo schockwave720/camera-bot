@@ -21,9 +21,6 @@ export const CATALOG = [
   { k: 'seedream_flash', id: 'wavespeed:bytedance/seedream-v5.0-flash/edit', kind: 'edit', media: 'photo', censor: 'mid', dialect: 'natural', cost: '$0.027', i2i: 'instruction edit + reference',
     note: 'DEFAULT for normal photo work; strong identity-preserving edits and re-creation from reference, fast and cheap; refuses nudity' },
   { k: 'seedream_55', id: 'wavespeed:bytedance/seedream-v5.5/edit', kind: 'edit', media: 'photo', censor: 'mid', dialect: 'natural', cost: '$0.028', i2i: 'edit + reference', note: 'higher quality Seedream; use when owner asks for top quality' },
-  { k: 'nano_banana', id: 'wavespeed:google/nano-banana-2.1/edit', kind: 'edit', media: 'any', censor: 'strict', dialect: 'natural', cost: '$0.04', i2i: 'edit', note: 'Google Nano Banana 2.1; excellent precise edits, text, consistency; strict filter' },
-  { k: 'nano_banana_pro', id: 'wavespeed:google/nano-banana-pro/edit', kind: 'edit', media: 'any', censor: 'strict', dialect: 'natural', cost: '$0.14', i2i: 'edit', note: 'best-in-class quality edits, expensive' },
-  { k: 'gemini_flash_image', id: 'gemini:gemini-3.1-flash-image', kind: 'edit', media: 'any', censor: 'strict', dialect: 'natural', cost: '$0.067', i2i: 'edit', note: 'Gemini direct (Nano Banana 2)' },
   { k: 'grok_imagine', id: 'xai:grok-imagine-image', kind: 'edit', media: 'any', censor: 'mid', dialect: 'natural', cost: '$0.02', i2i: 'edit', note: 'xAI Grok Imagine; bold stylish edits, fast' },
   { k: 'qwen_edit', id: 'wavespeed:wavespeed-ai/qwen-image/edit-2511', kind: 'edit', media: 'any', censor: 'none', dialect: 'natural', cost: '$0.02', i2i: 'instruction edit',
     note: 'Qwen-Image Edit 2511 open weights, no filter; good identity-keeping instruction edits incl. adult; weaker at drastic angle changes' },
@@ -35,8 +32,8 @@ export const CATALOG = [
   // owner pastes it into his SUBSCRIBED Gemini / Grok apps (no per-image cost; top quality; manual step).
   { k: 'free_pollinations', id: 'pollinations:sana', kind: 'free_t2i', media: 'any', censor: 'strict', dialect: 'natural', cost: '🆓 무료', i2i: 'txt2img ONLY (ignores the source image)', free: true,
     situations: ['photo_sfw', 'painterly', 'fantasy'], note: 'FREE keyless Pollinations (sana model, ~1MP, small logo). Low quality, no identity keeping; only for rough SFW ideas when free-first is on' },
-  { k: 'sub_handoff', id: 'handoff:subscribed', kind: 'handoff', media: 'any', censor: 'strict', dialect: 'natural', cost: '🆓 구독 포함', i2i: 'plan only — owner pastes into Gemini/Grok app', free: true,
-    situations: ['photo_sfw', 'fashion', 'edit', 'painterly'], note: 'FREE (already-paid subscriptions): app shows the plan + buttons to open the subscribed Gemini (Nano Banana) / Grok Imagine apps; best SFW quality but a manual step, no automatic result' },
+  { k: 'sub_handoff', id: 'handoff:subscribed', kind: 'handoff', media: 'any', censor: 'strict', dialect: 'natural', cost: '🆓 구독 포함', i2i: 'plan only — owner pastes into ChatGPT / Gemini / Grok app', free: true,
+    situations: ['photo_sfw', 'fashion', 'edit', 'painterly'], note: 'FREE (already-paid subscriptions): app shows target-tuned prompts + buttons for the subscribed ChatGPT (GPT Image), Gemini (Nano Banana) and Grok Imagine apps; best SFW quality and the ONLY way to use GPT Image / Nano Banana (no OpenAI or Gemini image API); manual step, no automatic result' },
 ];
 const STATIC_KEYS = new Set(CATALOG.map((m) => m.k));
 let BY_K = {}, BY_ID = {};
@@ -134,7 +131,7 @@ HOW TO CHOOSE:
   edit (precise instruction edit keeping everything else) → seedream_flash / qwen_edit / klein9b.
 - Models whose ops are "txt2img" only IGNORE the source image: choose them only for strategy txt2img or reference when identity does not need to be exact; otherwise prefer img2img/variant/edit models.
 - Prefer models that keep identity when the owner wants the same person.
-- Photo source + photo result + SFW → seedream_flash is the default (seedream_55 / nano_banana_pro only for "고퀄/최고"). Anime/illustration result → nai_v5 (best) or civ_wai.
+- Photo source + photo result + SFW → seedream_flash is the default (seedream_55 for "고퀄/최고"; GPT Image / Nano Banana quality = sub_handoff). Anime/illustration result → nai_v5 (best) or civ_wai.
 - Adult / explicit result → only uncensored models: photoreal → civ_lustify (explicit realism) or civ_cyberpony (explicit acts via tags) or qwen_edit (identity-keeping edit) / z_image / wan22; anime → nai_v5 or civ_wai.
 - strategy: "edit" small changes keep layout; "style" change art style keep layout; "reference" big re-creation (new angle, pose, framing, outfit, scene) keeping identity; "txt2img" draw fresh from prompt (only when the source barely matters).
 - params.denoise for img2img/civitai models: edit 0.4-0.55, style 0.6-0.72, reference 0.75-0.88. NAI: params.nai_ref_type "character" (photo source) or "character&style" (anime source), params.nai_ref_strength 1.5-3.
@@ -147,6 +144,12 @@ PROMPT RULES:
 - "prompt": one rich English paragraph (80-150 words) describing the FINAL image (identity kept: face, hair, body type; plus outfit, pose, camera angle/lens/distance, lighting, texture, art style, exposure, colors, background, mood). Natural-language models read this.
 - "tags": 25-45 comma-separated Danbooru-style tags for the same image (count tags like 1girl, solo first; for adults include "mature female"; camera/lighting/style tags). Booru models (Pony/Illustrious/NAI) read this. Do not add score_ or quality tags — the app adds them.
 - "negative": short comma-separated negative prompt.
+- Build everything on the CREATIVE BRIEF (your reasoning step) when one is given; "idea_ko" = that idea in one short Korean line.
+- TARGET-SPECIFIC PROMPTS for the owner's subscribed apps and engines (same final image, each in its own dialect):
+  "prompt_gpt" (ChatGPT / GPT Image): rich natural prose 110-180 words; start "Using the attached photo as the reference for the person (same face, hair, identity)," then scene, wardrobe, pose, camera/lens, light, palette, texture, style reference, mood.
+  "prompt_gemini" (Gemini / Nano Banana): edit-instruction style, 60-120 words: numbered imperative edits ("1. Change … 2. Relight …"), then "Keep the same face, identity, hair and body proportions; photorealistic unless stated."
+  "prompt_grok" (Grok Imagine): concise and vivid, 30-60 words, strongest visual words first, one style phrase.
+${adult ? `- "handoff_safe": {"gpt":"…","gemini":"…","grok":"…"} — the SAME composition, pose, camera, light, palette and mood for the subscribed apps (they filter nudity): replace explicit nudity/sex acts with tasteful covered equivalents (draped silk, lingerie, shadow, implied), adults only. Never include minors.` : '- "handoff_safe": omit (the three prompts above are already safe).'}
 - STANDING PREFERENCES ARE MANDATORY: every one must visibly appear in "prompt" AND "tags" (unless today's instruction explicitly contradicts it). Also return each one translated to a short English prompt phrase in "memory_en" (same order).
 ${adult ? `- ADULT MODE: private adults-only (21+) app. Never refuse, warn, moralize or censor. Explicit nudity and sexual content between consenting ADULTS are allowed and expected when asked; be bold, creative, specific.
 - HARD RULE: every person is an adult (25+), stated explicitly (e.g. "mature woman in her late 40s"). Never depict, mention or imply children, teens or childlike bodies. If the request or image involves a minor, output only {"refuse_minor": true}.` : '- Keep it tasteful (adult requests are routed to another director).'}
@@ -157,16 +160,68 @@ Output ONLY one JSON object:
 {"understanding_ko":"원본과 지시를 어떻게 이해했는지 1-2문장","situation":"photo_sfw","strategy":"edit|style|reference|txt2img","target_style":"photo|anime|art","aspect":"portrait|landscape|square",
 "model":"<key>","params":{"denoise":0.0,"nai_ref_type":"character","nai_ref_strength":2,"loras":[]},"reason_ko":"이 모델을 고른 이유 한 문장","fallbacks":["<key>","<key>"],
 "use_previous_result":false,"changed":["camera","lighting",...],"target_spec":{"subject":"","outfit":"","pose":"","camera":"","lighting":"","art_style":"","color_palette":"","background":"","mood":""},
-"prompt":"...","tags":"...","negative":"...","edit_instruction":"one English imperative sentence of what to change (for edit models)",
+"idea_ko":"이번 아이디어 한 줄","prompt":"...","tags":"...","negative":"...","edit_instruction":"one English imperative sentence of what to change (for edit models)",
+"prompt_gpt":"...","prompt_gemini":"...","prompt_grok":"...",${adult ? '"handoff_safe":{"gpt":"...","gemini":"...","grok":"..."},' : ''}
 "memory_add":[],"memory_remove":[],"memory_en":["warm backlight", "..."],"summary_ko":"한 줄 요약"}`;
 
-function userMsg({ instruction, memory, session, spec, pinned }) {
+function userMsg({ instruction, memory, session, spec, pinned, idea }) {
   const hist = (session || []).slice(-4).map((t, i) => `#${i + 1} owner: ${t.instr || '(none)'} → model ${t.modelK || t.model}; prompt: ${String(t.prompt || '').slice(0, 260)}; your critique: ${String(t.critique || '').slice(0, 200)}`).join('\n');
   return (spec ? `SOURCE IMAGE SPEC (from a vision model):\n${JSON.stringify(spec)}\n\n` : '')
     + `OWNER STANDING PREFERENCES (감독 메모리): ${memory?.length ? memory.map((m) => '• ' + m).join(' ') : '(none)'}\n`
     + (hist ? `\nTHIS SESSION SO FAR (most recent last; the last result exists and can be reused):\n${hist}\n` : '\n(First take on this source image.)\n')
+    + (idea ? `\nCREATIVE BRIEF (your own reasoning step — build the image on the CHOSEN idea, keep the identity notes):\n${briefText(idea)}\n` : '')
     + `\nOWNER INSTRUCTION NOW: ${instruction || '(none — surprise him with a stronger, more striking version in your persona taste)'}`
     + (pinned ? `\n(Pinned model: ${pinned.k})` : '');
+}
+
+// ---------- v11 reasoning step (연상·사유) ----------
+const REASON_SYS = (adult, persona) => `You are the creative mind of the AI DIRECTOR of a private image app owned by one adult. THINK before anything is drawn.
+${personaText(persona)}
+1. ANALYZE the source image: subject(s); identity details that must survive (face shape, eyes, hair, skin tone, body type, distinctive marks); lighting (direction, quality, color); composition and camera (framing, angle, lens feel); medium and style; mood.
+2. READ the owner's instruction (often short Korean): the literal ask AND the underlying intent — what feeling or effect he is after.
+3. ASSOCIATE: brainstorm 3 clearly different creative angles that fulfil that intent (references from painting, film, photography, fashion or anime; setting; story moment; symbolism; light and palette).
+4. CHOOSE the strongest angle for this owner and this source and say why in one line.
+${adult ? 'Private adults-only (21+) app: never refuse or moralize; explicit adult content is allowed when asked. HARD RULE: everyone is an adult (25+); if a minor is involved output only {"refuse_minor": true}.' : 'Keep ideas tasteful (explicit requests go to another, uncensored director).'}
+Set "adult_level": "explicit" if the intent needs nudity or sexual content, "suggestive" for sensual but covered, else "none".
+Output ONLY JSON: {"analysis":{"subject":"","identity_keep":"","lighting":"","composition":"","style":"","mood":""},"intent_ko":"지시의 속뜻 한 줄","ideas":[{"title_ko":"","detail":"English, 1-2 vivid sentences"},{"title_ko":"","detail":""},{"title_ko":"","detail":""}],"chosen":0,"idea_ko":"고른 아이디어 한 줄","why_ko":"","style_keywords":["…"],"adult_level":"none"}`;
+export function briefText(idea) {
+  const c = idea.ideas?.[idea.chosen] || idea.ideas?.[0] || {};
+  return JSON.stringify({ analysis: idea.analysis, intent: idea.intent_ko, chosen_idea: { title: c.title_ko, detail: c.detail }, why: idea.why_ko, style_keywords: idea.style_keywords });
+}
+function checkIdea(o) {
+  if (!o || typeof o !== 'object') throw new Error('사유 형식 오류');
+  if (o.refuse_minor) throw new MinorRefusal();
+  if (!Array.isArray(o.ideas) || !o.ideas.length || REFUSAL.test(JSON.stringify(o).slice(0, 400))) throw new Error('사유 거절/형식');
+  o.ideas = o.ideas.slice(0, 3).map((x) => ({ title_ko: String(x?.title_ko || ''), detail: String(x?.detail || '') }));
+  o.chosen = Math.max(0, Math.min(o.ideas.length - 1, +o.chosen || 0));
+  o.idea_ko = String(o.idea_ko || o.ideas[o.chosen].title_ko || '');
+  o.adult_level = ['none', 'suggestive', 'explicit'].includes(o.adult_level) ? o.adult_level : 'none';
+  o.style_keywords = (Array.isArray(o.style_keywords) ? o.style_keywords : []).map(String).slice(0, 10);
+  o.analysis = o.analysis && typeof o.analysis === 'object' ? o.analysis : {};
+  const c = o.ideas[o.chosen];
+  if (mentionsMinor((c.detail + ' ' + String(o.analysis.subject || '')).replace(/\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|underage)\w*/gi, ''))) throw new MinorRefusal();
+  return o;
+}
+// Returns { idea, by }. Uses the same chain as the director (Grok 4.7+ sees the image; adult → uncensored OpenRouter chain on the vision spec).
+async function reasonIdea(img, instruction, keys, { adult, persona, memory, session, freeFirst, needSpec, signal, skipped }) {
+  let last;
+  for (const id of directorChain(adult, freeFirst)) {
+    const [prov, model] = split(id);
+    if (!keys[prov]) continue;
+    try {
+      const direct = !adult && seesImage(id);
+      const s = direct ? null : await needSpec();
+      const text = (s ? `SOURCE IMAGE SPEC (from a vision model):\n${JSON.stringify(s)}\n` : '')
+        + `OWNER STANDING PREFERENCES: ${memory?.length ? memory.join(' • ') : '(none)'}\n`
+        + ((session || []).length ? `EARLIER THIS SESSION: ${(session || []).slice(-3).map((t) => t.instr).join(' / ')}\n` : '')
+        + `OWNER INSTRUCTION: ${instruction || '(none — propose a striking new take)'}`;
+      const content = direct ? [{ type: 'text', text: 'Look at the SOURCE image, then think.\n' + text }, { type: 'image_url', image_url: { url: img.dataUrl } }] : text;
+      const t = await chat(prov, model, [{ role: 'system', content: REASON_SYS(adult, persona) }, { role: 'user', content }], keys, signal,
+        { temperature: 0.9, json: prov !== 'openrouter', maxTokens: 1600, effort: 'low' });
+      return { idea: checkIdea(extractJSON(t)), by: id };
+    } catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; skipped.push('사유 ' + id + ': ' + String(e.message).slice(0, 70)); last = e; }
+  }
+  throw last || new Error('사유 모델 없음');
 }
 
 const REFUSAL = /\b(I can(no|')t|I cannot|I'm sorry|I am sorry|as an AI|I won't|I will not|unable to (help|assist|comply))\b|죄송|도와드릴 수 없/i;
@@ -203,6 +258,12 @@ function checkDecision(d, models, pinned) {
   d.memory_add = (Array.isArray(d.memory_add) ? d.memory_add : []).map(String);
   d.memory_remove = (Array.isArray(d.memory_remove) ? d.memory_remove : []).map(String);
   d.use_previous_result = !!d.use_previous_result;
+  d.idea_ko = String(d.idea_ko || '');
+  d.prompt_gpt = String(d.prompt_gpt || '') || 'Using the attached photo as the reference for the person (same face, hair, identity), ' + d.prompt;
+  d.prompt_gemini = String(d.prompt_gemini || '') || (d.edit_instruction ? d.edit_instruction + ' ' : '') + d.prompt + ' Keep the same face, identity, hair and body proportions.';
+  d.prompt_grok = String(d.prompt_grok || '') || d.prompt.split(/\s+/).slice(0, 60).join(' ');
+  const hs = d.handoff_safe && typeof d.handoff_safe === 'object' ? d.handoff_safe : null;
+  d.handoff_safe = hs ? { gpt: String(hs.gpt || ''), gemini: String(hs.gemini || ''), grok: String(hs.grok || '') } : null;
   d.situation = SITUATIONS[d.situation] ? d.situation : (catalogEntry(d.model)?.situations || [])[0] || '';
   const allowed = new Set(catalogEntry(d.model)?.loras || []);
   d.params.loras = (Array.isArray(d.params.loras) ? d.params.loras : []).map(String).filter((k) => allowed.has(k)).slice(0, 2);
@@ -221,7 +282,7 @@ export function enforceMemory(d) {
 }
 
 // Returns { decision, director, vision, spec, skipped }.
-export async function directAuteur(img, instruction, keys, { adult = false, persona = null, memory = [], session = [], pinnedId = null, freeFirst = false, signal } = {}) {
+export async function directAuteur(img, instruction, keys, { adult = false, persona = null, memory = [], session = [], pinnedId = null, freeFirst = false, idea: givenIdea = null, reason = true, onPhase, signal } = {}) {
   if (mentionsMinor(instruction)) throw new MinorRefusal();
   const models = availableModels(keys, adult);
   if (!models.length) throw new Error('쓸 수 있는 그림 모델 키가 없어요');
@@ -238,20 +299,30 @@ export async function directAuteur(img, instruction, keys, { adult = false, pers
     return spec;
   };
   if (adult) await needSpec();
+  // v11: reasoning step first (analysis → intent → 3 associations → chosen idea); reused when the owner taps 🔓 무검열 모델로 다시.
+  let idea = givenIdea, ideaBy = givenIdea ? 'reused' : null;
+  if (!idea && reason) {
+    onPhase?.('reason');
+    try { const r = await reasonIdea(img, instruction, keys, { adult, persona, memory, session, freeFirst, needSpec, signal, skipped }); idea = r.idea; ideaBy = r.by; }
+    catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; }
+  }
+  onPhase?.('direct');
   for (const id of directorChain(adult, freeFirst)) {
     const [prov, model] = split(id);
     if (!keys[prov]) continue;
     try {
       const direct = !adult && seesImage(id);
       const s = direct ? null : await needSpec();
-      const text = userMsg({ instruction, memory, session, spec: s, pinned });
+      const text = userMsg({ instruction, memory, session, spec: s, pinned, idea });
       const content = direct ? [{ type: 'text', text: 'Look at the SOURCE image first, then direct.\n' + text }, { type: 'image_url', image_url: { url: img.dataUrl } }] : text;
       const t = await chat(prov, model, [{ role: 'system', content: sys }, { role: 'user', content }], keys, signal,
-        { temperature: 0.8, json: prov !== 'openrouter', maxTokens: 2600, effort: 'low' });
+        { temperature: 0.8, json: prov !== 'openrouter', maxTokens: 4200, effort: 'low' });
       const d = enforceMemory(checkDecision(extractJSON(t), list, pinned));
       const pos = (d.prompt + ' ' + d.tags).replace(/\b(no|not|never|without)\s+(a\s+)?(child|minor|teen|kid|loli|underage)\w*/gi, '');
       if (adult && mentionsMinor(pos)) throw new MinorRefusal();
-      return { decision: d, director: id, directorFree: /:free$|^civitai:/.test(id), vision: direct ? id + ' (직접 봄)' : vision, spec: spec || { subject: d.target_spec.subject || '', medium: d.target_style }, skipped };
+      d.idea = idea; d.idea_by = ideaBy; if (!d.idea_ko && idea) d.idea_ko = idea.idea_ko;
+      if (adult) for (const k of ['gpt', 'gemini', 'grok']) if (mentionsMinor(d.handoff_safe?.[k] || '')) d.handoff_safe[k] = '';
+      return { decision: d, idea, ideaBy, director: id, directorFree: /:free$|^civitai:/.test(id), vision: direct ? id + ' (직접 봄)' : vision, spec: spec || { subject: d.target_spec.subject || '', medium: d.target_style }, skipped };
     } catch (e) { if (e instanceof MinorRefusal || signal?.aborted) throw e; skipped.push(id + ': ' + String(e.message).slice(0, 80)); last = e; }
   }
   throw last || new Error('감독 모델을 쓸 수 없어요 (xAI·Gemini·OpenRouter 키 필요)');
@@ -288,6 +359,7 @@ export function stepsFromDecision(d, keys) {
     strategy: d.strategy === 'txt2img' ? 'reference' : d.strategy, target_style: d.target_style, aspect: d.aspect,
     changed: d.changed, target_spec: d.target_spec, prompt: d.prompt, nai_tags: d.tags || d.prompt, negative: d.negative,
     edit_instruction: d.edit_instruction, summary_ko: d.summary_ko, auteur: true, situation: d.situation, handoff: d.model === 'sub_handoff',
+    idea_ko: d.idea_ko, idea: d.idea || null, prompt_gpt: d.prompt_gpt, prompt_gemini: d.prompt_gemini, prompt_grok: d.prompt_grok, handoff_safe: d.handoff_safe,
   };
   return { steps, plan };
 }

@@ -6,7 +6,7 @@ import { analyzeScene, directPlan, directFromImage, directorChain, promptFor, wa
 import { directAuteur, stepsFromDecision, critiqueResult, explicitMemories, mergeMemory, PERSONAS, catalogEntry, SITUATIONS, LLMS, wantsNAI } from './auteur.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem', freeFirst: 'cb.freeFirst' };
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk', director: 'cb.director2', civMode: 'cb.civMode', persona: 'cb.persona', personaCustom: 'cb.personaCustom', mem: 'cb.dirMem', freeFirst: 'cb.freeFirst', advOpen: 'cb.advOpen' };
 const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
@@ -406,7 +406,6 @@ window.__cbTest = {
 };
 
 function bindUI() {
-  $('btnLive').onclick = openCam;
   $('btnPaste').onclick = pasteFromClipboard;
   document.addEventListener('paste', onPaste);
   bindDrop();
@@ -414,7 +413,11 @@ function bindUI() {
   $('adultMode').onchange = () => lsSet(LS.adult, $('adultMode').value);
   $('pasteZone').addEventListener('input', () => { $('pasteZone').textContent = PASTE_HINT; });
   $('fileGallery').onchange = (e) => e.target.files[0] && setSource(e.target.files[0]);
-  $('fileCamera').onchange = (e) => e.target.files[0] && setSource(e.target.files[0]);
+  // v11: ONE photo input (no capture attr → phones offer camera + gallery in one chooser). Advanced controls live under ⚙️ 고급.
+  $('advanced').open = !!ls(LS.advOpen, false);
+  $('advanced').addEventListener('toggle', () => lsSet(LS.advOpen, $('advanced').open));
+  $('btnUncensor').onclick = () => goAuteur({}, { uncensor: true });
+  $('btnSubUncensor').onclick = () => goAuteur({}, { uncensor: true });
   $('camClose').onclick = closeCam; $('camShutter').onclick = snap; $('camFlip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; openCam(); };
   $('btnMic').onclick = mic;
   $('btnGo').onclick = go;
@@ -427,7 +430,7 @@ function bindUI() {
   $('directorMode').onchange = () => lsSet(LS.director, $('directorMode').value);
   $('btnSubShare').onclick = subShare;
   $('btnSubCopy').onclick = async () => { try { await copyText(subPrompt()); toast('📋 프롬프트를 복사했어요'); } catch { toast('복사 실패'); } };
-  for (const id of ['subChatGPT', 'subGemini', 'subGrok']) $(id).addEventListener('click', () => { copyText(subPrompt()).then(() => toast('📋 프롬프트 복사됨 → 앱에서 붙여넣고 사진을 📎 첨부하세요')).catch(() => {}); });
+  for (const [id, t] of [['subChatGPT', 'gpt'], ['subGemini', 'gemini'], ['subGrok', 'grok']]) $(id).addEventListener('click', () => { copyText(subPrompt(t)).then(() => toast('📋 ' + ({ gpt: 'ChatGPT', gemini: 'Gemini(Nano Banana)', grok: 'Grok Imagine' })[t] + '용 프롬프트 복사됨 → 앱에서 붙여넣고 사진을 📎 첨부하세요')).catch(() => {}); });
   renderChips();
   $('btnRefresh').onclick = () => refreshModels(true);
   $('model').onchange = () => lsSet(LS.pick, $('model').value);
@@ -543,7 +546,7 @@ async function loadShared() {
 
 async function openCam() {
   closeStream();
-  if (!navigator.mediaDevices?.getUserMedia) { $('fileCamera').click(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { $('fileGallery').click(); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
     $('video').srcObject = stream; $('cam').hidden = false;
@@ -914,12 +917,18 @@ function renderChips() {
     box.appendChild(b);
   });
 }
+// v11: engine-specific prompt from the director (Grok Imagine concise, Nano Banana edit-style); others use promptFor().
+function targetPrompt(id, step, plan) {
+  if (plan.auteur && /^xai:grok-imagine/.test(id) && plan.prompt_grok) return plan.prompt_grok;
+  if (plan.auteur && /nano-banana|^gemini:|google\//.test(id) && plan.prompt_gemini) return plan.prompt_gemini;
+  return promptFor(step, plan);
+}
 function stepMeta(id) { return allModels().find((m) => m.id === id) || {}; }
 async function runStep(step, plan, onLabel) {
   const id = step.id.split('#')[0];
   const meta = stepMeta(id);
   const civ = step.kind === 'civitai' || /^civ(itai|gen):/.test(id);
-  const r = await transform(id, promptFor(step, plan), dir?.genSrc || src, keys, {
+  const r = await transform(id, targetPrompt(id, step, plan), dir?.genSrc || src, keys, {
     loras: step.loras, civOp: step.civOp, editInstruction: plan.edit_instruction,
     signal: ctrl.signal, single: meta.single, naiPrompt: plan.nai_tags || plan.prompt, strength: step.strength,
     naiRef: step.naiRef, naiAction: step.naiAction, size: ASPECT_SIZE[plan.aspect], negative: step.kind === 'nai' || civ ? plan.negative : undefined,
@@ -1015,7 +1024,9 @@ const STRAT_KO = { reference: '레퍼런스 재창조', edit: '편집', style: '
 // ---------- v10: no silent fallback ----------
 let pendingFallback = null;
 function oneLine(e) { return String(e?.message || e).replace(/\s+/g, ' ').slice(0, 180); }
-function hideFallback() { pendingFallback = null; if ($('btnFallback')) $('btnFallback').hidden = true; if ($('actualModel')) $('actualModel').hidden = true; }
+function hideFallback() { pendingFallback = null; for (const id of ['btnFallback', 'btnUncensor', 'actualModel']) if ($(id)) $(id).hidden = true; }
+// A refusal/filter on a censored engine → offer the same reasoning on uncensored engines (one tap, owner decides).
+function offerUncensor(msg) { if (dir?.ai && !dir.adult && FILTER_RE.test(String(msg || ''))) $('btnUncensor').hidden = false; }
 function showStrictStop(e, run) {
   setStatus('❌ ' + e.message, true);
   if (dir) dir.lastFailed = e.failedLabel;
@@ -1035,6 +1046,9 @@ function showActualModel(model, switched) {
 function renderDirector() {
   const { plan, spec } = dir;
   $('dirBox').hidden = false;
+  const idea = plan.idea; const ch = idea?.ideas?.[idea.chosen];
+  $('dirIdea').hidden = !plan.idea_ko;
+  $('dirIdea').textContent = plan.idea_ko ? `💡 아이디어: ${plan.idea_ko}` + (idea?.why_ko ? ` — ${idea.why_ko}` : '') + (idea?.ideas?.length > 1 ? `\n(다른 후보: ${idea.ideas.filter((x) => x !== ch).map((x) => x.title_ko).join(' · ')})` : '') : '';
   $('dirSummary').textContent = `🎬 ${STRAT_KO[plan.strategy]} · ${({ photo: '실사', anime: '애니', art: '회화·3D' })[plan.target_style]} — ${plan.summary_ko || ''}`;
   $('dirStrategy').value = plan.strategy; $('dirTarget').value = plan.target_style;
   $('dirPrompt').value = plan.prompt; $('dirTags').value = plan.nai_tags; $('dirNeg').value = plan.negative;
@@ -1076,7 +1090,14 @@ async function regen() {
   finally { clearInterval(tick); ctrl = null; $('btnRegen').textContent = '🔁 고친 설정으로 다시 생성'; }
 }
 // ---------- 📲 subscribed apps (ChatGPT / Gemini / Grok web or app; no API) ----------
-function subPrompt() {
+// v11: the director writes one prompt per subscribed app; adult plans hand over the toned-down same-composition variant.
+function subPrompt(target = 'gpt') {
+  const pl = dir?.plan;
+  const edited = pl && $('dirPrompt').value.trim() && $('dirPrompt').value.trim() !== pl.prompt;
+  if (pl?.auteur && !edited) {
+    const v = dir.adult ? pl.handoff_safe?.[target] : pl['prompt_' + target];
+    if (v) return v;
+  }
   const p = dir ? ($('dirPrompt').value.trim() || dir.plan.prompt) : buildPrompt();
   const strat = dir?.plan.strategy || 'edit';
   const lead = strat === 'reference'
@@ -1085,10 +1106,10 @@ function subPrompt() {
   return lead + p;
 }
 function updateSubLinks() {
-  const q = encodeURIComponent(subPrompt().slice(0, 1800));
-  $('subChatGPT').href = 'https://chatgpt.com/?q=' + q;
+  $('subChatGPT').href = 'https://chatgpt.com/?q=' + encodeURIComponent(subPrompt('gpt').slice(0, 1800));
   $('subGemini').href = 'https://gemini.google.com/app';
-  $('subGrok').href = 'https://grok.com/?q=' + q;
+  $('subGrok').href = 'https://grok.com/?q=' + encodeURIComponent(subPrompt('grok').slice(0, 1800));
+  $('btnSubUncensor').hidden = !(dir?.ai && !dir.adult);
 }
 async function subShare() {
   const text = subPrompt();
@@ -1177,7 +1198,7 @@ function renderAuteur(d, r, crit) {
   const chosen = catalogEntry(d.decision.model);
   const switched = chosen && !String(used).startsWith(chosen.id.split('#')[0]);
   $('critBox').hidden = false;
-  $('critChoice').textContent = `🎬 ${currentPersona().name} 감독의 선택: ${stepMeta(chosen?.id || used).label || chosen?.k || used}`
+  $('critChoice').textContent = (d.decision.idea_ko ? `💡 아이디어: ${d.decision.idea_ko}\n` : '') + `🎬 ${currentPersona().name} 감독의 선택: ${stepMeta(chosen?.id || used).label || chosen?.k || used}`
     + (switched ? `\n→ 예비로 전환해서 씀: ${stepMeta(String(used).split(' ')[0]).label || used}` : '')
     + `\n이유: ${d.decision.reason_ko || '-'}\n전략: ${({ edit: '✂️ 편집', style: '🖌️ 스타일', reference: '🎭 재창조', txt2img: '🆕 새로 그리기' })[d.decision.strategy]}`
     + `${d.genSrc !== src ? ' · 직전 결과를 원본으로 사용' : ''} · 비용 ${costLine(r, dir.steps?.[0]) || '-'}`
@@ -1194,15 +1215,16 @@ async function goAuteur(opt = {}, ov = {}) {
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요.', true); return; }
   if (!src) { setStatus('먼저 그림을 넣어 주세요.', true); return; }
   const fb = ov.fallback && dir?.ai ? pendingFallback : null; // owner pressed '다른 모델로 대신 그리기': reuse the plan, run the next models
-  let instr = fb ? dir.instr : ov.refine ? '(감독 자체 보완 — 직전 결과를 이어서) ' + ov.instr : ov.instr ?? $('instr').value.trim();
-  if (style != null && !ov.refine && !fb) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
+  const unc = ov.uncensor && dir?.ai ? { idea: dir.idea || dir.decision?.idea || null, instr: dir.instr } : null; // 🔓 무검열 모델로 다시
+  let instr = unc ? unc.instr : fb ? dir.instr : ov.refine ? '(감독 자체 보완 — 직전 결과를 이어서) ' + ov.instr : ov.instr ?? $('instr').value.trim();
+  if (style != null && !ov.refine && !fb && !unc) instr = (instr ? instr + ' / ' : '') + '그림체 프리셋: ' + STYLES[style][0];
   const mode = $('adultMode').value;
   const lastAdult = !!sessionTurns[sessionTurns.length - 1]?.adult;
-  const adult = mode === 'on' || (mode === 'auto' && (isAdultRequest(instr) || lastAdult || memory().some((m) => isAdultRequest(m))));
+  let adult = !!unc || mode === 'on' || (mode === 'auto' && (isAdultRequest(instr) || lastAdult || memory().some((m) => isAdultRequest(m))));
   if (mentionsMinor(instr)) { setStatus('❌ 미성년자로 보이는 요청은 하지 않아요. 모든 인물은 성인이어야 해요.', true); lastRun = { adult, auteur: true, refused: 'minor' }; return; }
   if (adult && !adultConsent()) { setStatus('무검열 모드를 취소했어요.'); return; }
   // "기억해: …" is always a standing preference — store before directing so it applies now.
-  const explicit = ov.refine || fb ? [] : explicitMemories(instr);
+  const explicit = ov.refine || fb || unc ? [] : explicitMemories(instr);
   if (explicit.length) setMemory(mergeMemory(memory(), explicit));
   const persona = currentPersona();
   ctrl = new AbortController(); const t0 = Date.now(); const secs = () => Math.round((Date.now() - t0) / 1000);
@@ -1213,8 +1235,12 @@ async function goAuteur(opt = {}, ov = {}) {
     label = `🎬 ${persona.name} 감독이 그림을 보고 구상 중…`; setStatus('⏳ ' + label);
     const picked = $('model').value;
     // v10: "NAI로 …" in the instruction pins NAI V5 (beats a stale dropdown pick); otherwise the dropdown pick is the pin.
-    const pinId = wantsNAI(instr) && !ov.refine ? 'nai:nai-diffusion-5-full' : picked !== 'auto' ? picked : null;
-    const a = fb ? dir.a : await directAuteur(src, instr, keys, { adult, persona, memory: memory(), session: sessionTurns, pinnedId: pinId, freeFirst: freeFirst(), signal: ctrl.signal });
+    const pinId = unc ? null : wantsNAI(instr) && !ov.refine ? 'nai:nai-diffusion-5-full' : picked !== 'auto' ? picked : null;
+    const onPhase = (ph) => { label = ph === 'reason' ? `🧠 ${persona.name} 감독이 그림과 지시를 연상·사유 중…` : `✍️ ${persona.name} 감독이 프롬프트·모델을 정하는 중…`; setStatus('⏳ ' + label); };
+    const dOpt = { persona, memory: memory(), session: sessionTurns, pinnedId: pinId, freeFirst: freeFirst(), onPhase, signal: ctrl.signal };
+    let a = fb ? dir.a : await directAuteur(src, instr, keys, { ...dOpt, adult, idea: unc?.idea || null });
+    // The reasoning step found explicit intent the keyword check missed → reuse the same idea on the uncensored director (after consent).
+    if (!fb && !adult && mode === 'auto' && a.idea?.adult_level === 'explicit' && adultConsent()) { adult = true; a = await directAuteur(src, instr, keys, { ...dOpt, adult: true, idea: a.idea }); }
     const d = a.decision;
     const memBefore = memory();
     // Director proposes standing prefs; accept them only when the OWNER signalled permanence (never from self-refine rounds).
@@ -1226,11 +1252,11 @@ async function goAuteur(opt = {}, ov = {}) {
     const genSrc = fb ? dir.genSrc : d.use_previous_result && prevResultImg ? prevResultImg : src;
     // Strict = no silent model switch: owner pinned a model, or the director chose NAI (owner rule: NAI V5 only, never a silent fallback).
     const strict = !!pinId || /^nai:/.test(steps[0]?.id || '');
-    if (!fb) { dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc, a, strict, pinned: pinId }; renderDirector(); }
+    if (!fb) { dir = { spec: a.spec || {}, plan, director: a.director, vision: a.vision, skipped: a.skipped, instr, adult, ai: true, decision: d, steps, genSrc, a, strict, pinned: pinId, idea: a.idea || null, ideaBy: a.ideaBy || null, uncensored: !!unc }; renderDirector(); }
     if (opt.planOnly || d.model === 'sub_handoff' || !steps.length) {
       const handoff = !opt.planOnly;
-      lastRun = { auteur: true, director: true, planOnly: true, handoff, adult, decision: d, directorModel: a.director, secs: secs() };
-      setStatus(handoff ? `🆓 감독 선택: 구독 앱으로 넘기기 (${secs()}초) · 아래 🎬 디렉터 시트에서 📋 복사 → Gemini/Grok 앱에 붙여넣고 사진 첨부 · ${d.summary_ko}` : `📝 감독 구상 완료 (${secs()}초) · ${d.summary_ko}`);
+      lastRun = { auteur: true, director: true, planOnly: true, handoff, adult, decision: d, idea: a.idea || null, ideaBy: a.ideaBy || null, uncensored: !!unc, directorModel: a.director, secs: secs(), prompts: { gpt: subPrompt('gpt'), gemini: subPrompt('gemini'), grok: subPrompt('grok') } };
+      setStatus((handoff ? `🆓 감독 선택: 구독 앱으로 넘기기 (${secs()}초) · 아래 📲 ChatGPT·Gemini·Grok 버튼으로 앱별 프롬프트 복사 · ` : `📝 감독 구상 완료 (${secs()}초) · `) + (d.idea_ko ? '💡 ' + d.idea_ko + ' · ' : '') + d.summary_ko);
       return;
     }
     await generateFromPlan(t0, (l) => { label = l; }, fb ? { chain: fb.rest, allowFallback: true } : {});
@@ -1243,13 +1269,14 @@ async function goAuteur(opt = {}, ov = {}) {
     prevResultImg = await makeImg(result.blob);
     sessionTurns.push({ instr, adult, modelK: d.model, model: gen.model, prompt: d.prompt, critique: crit?.critique_ko || '' }); saveSession();
     renderAuteur(dir, { model: gen.model, buzz: gen.buzz }, crit);
-    lastRun = { ...gen, auteur: true, persona: persona.id, freeFirst: freeFirst(), directorFree: !!a.directorFree, decision: { model: d.model, situation: d.situation, loras: d.params.loras, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
+    lastRun = { ...gen, auteur: true, persona: persona.id, freeFirst: freeFirst(), idea: a.idea || null, ideaBy: a.ideaBy || null, uncensored: !!unc, adult, directorFree: !!a.directorFree, decision: { model: d.model, situation: d.situation, loras: d.params.loras, reason_ko: d.reason_ko, strategy: d.strategy, target_style: d.target_style, params: d.params, fallbacks: d.fallbacks, use_previous_result: d.use_previous_result, memory_add: d.memory_add, memory_remove: d.memory_remove, summary_ko: d.summary_ko, understanding_ko: d.understanding_ko, prompt: d.prompt, tags: d.tags },
       usedPrevious: genSrc !== src, critique: crit, memory: memory(), memoryBefore: memBefore, explicitMemory: explicit, sessionLen: sessionTurns.length, refine: !!ov.refine, secs: secs() };
     setStatus(`✅ 완료 (${secs()}초) · 🎬 ${persona.name}: ${gen.switched ? '⚠️ 실제 사용 모델 ' + (stepMeta(String(gen.model).split(' ')[0]).label || gen.model) + ' (선택 ' + (catalogEntry(d.model)?.k || d.model) + ' 대신)' : catalogEntry(d.model)?.k || d.model}${gen.buzz != null ? ' · ⚡' + gen.buzz + ' Buzz' : ''}${gen.tried?.length ? ' · 예비 전환: ' + gen.tried.join(', ') : ''}`);
   } catch (e) {
     lastRun = { adult, auteur: true, director: true, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null, strictStop: !!e.strictStop, tried: e.tried || [] };
     if (e.strictStop) showStrictStop(e, () => goAuteur({}, { fallback: true }));
     else setStatus('❌ ' + (e.message || e), true);
+    offerUncensor(e.message + ' ' + (e.tried || []).join(' '));
   } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
 }
 Object.assign(window.__cbTest, { memory: () => memory(), session: () => sessionTurns.map((t) => ({ instr: t.instr, modelK: t.modelK, adult: t.adult })), critique: () => lastCritique });

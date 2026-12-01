@@ -82,3 +82,11 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 .fallback{width:100%;margin-top:8px;background:#5a2a00;color:#ffd9a8;border:1px solid #ff9f43}
 .actual-model{font-size:1.15rem;font-weight:700;margin:10px 0;padding:8px 10px;border-radius:10px;background:#12301f;color:#bff5d0}
 .actual-model.warn{background:#4a1d00;color:#ffd0a0;border:1px solid #ff9f43}
+/* v11: one photo button + paste, instruction, one go button; everything else under ⚙️ 고급 */
+.pick-row.two .big{flex:1 1 45%;font-size:17px;padding:16px 8px}
+.paste-zone{min-height:44px}
+.advanced{margin-top:12px;background:#141720;border-radius:12px;padding:8px 10px}
+.advanced>summary{cursor:pointer;color:var(--acc);font-size:14px;padding:4px 0}
+.advanced[open]>summary{margin-bottom:8px}
+.uncensor{width:100%;margin-top:8px;background:#3a1030;color:#ffc9ef;border:1px solid #ff5fc8}
+.dir-idea{margin:8px 0;padding:8px 10px;border-radius:10px;background:#1d1a10;color:#ffe9a8;font-size:14px}
