@@ -67,3 +67,15 @@ RunPod 이용약관상 성인 콘텐츠는 금지입니다.
 
 ## 파일
 `index.html` · `app.js`(UI) · `providers.js`(공급자 호출, 브라우저/Node 공용) · `keys.enc.js`(내장 금고 암호문) · `sw.js`(오프라인 + 공유 수신) · `manifest.json`(설치, 바로가기, share_target) · `icons/` · `qr.png` · `runpod/`
+
+## v5 — 붙여넣기 입력 + 🔞 무검열 모드
+
+- **메뉴 이름 정리**: `📸 앱 안 카메라`(앱 화면 안에서 바로 찍기, 앞/뒤 전환) · `📱 폰 카메라 앱`(폰 기본 카메라 앱을 열어 찍기) · `🖼️ 갤러리` · `📋 붙여넣기`.
+- **FastStone 식 그림 입력**: 어디서든 Ctrl+V(paste 이벤트), `📋 붙여넣기` 버튼(navigator.clipboard.read, 안 되면 점선 칸 길게 눌러 붙여넣기 안내), 끌어다 놓기, 갤러리, 공유받기(share_target), 카메라. 붙여넣은 그림도 사진과 똑같이 변환 재료가 됩니다.
+- **무검열 모드** (자동 감지 / 항상 켜기 / 끄기): 음란·야하게·섹시·누드 등 지시어를 감지하면
+  1. 그림 설명(비전): Gemini 3.5 Flash → OpenRouter Qwen3-VL 235B → Mistral Small 3.2 (나이 추정 포함)
+  2. 프롬프트 재작성(무검열 LLM, OpenRouter): Hermes 4 405B → Dolphin Mistral 24B Venice → TheDrummer Cydonia 24B → Skyfall 36B. 거절/오류면 다음 모델. 자연어 프롬프트 + NAI 태그 둘 다 출력.
+  3. 그림 모델: 실사 = WaveSpeed Z-Image Turbo img2img → Qwen-Image Edit 2511 → Wan 2.2 img2img → RunPod(엔드포인트 있을 때) → NovelAI → Civitai. 애니 = NovelAI nai-diffusion-5-full → WaveSpeed … 검열/오류/검은 화면이면 자동으로 다음 모델, 결과에 쓴 모델 표시.
+  - 절대 규칙: 모든 인물은 성인. 지시어·그림 나이 추정·출력에서 미성년자 신호가 보이면 거절.
+- 일반 요청은 그대로 Seedream 5.0 Flash 기본.
+- Civitai 키가 금고에 추가됨(CORS OK). 계정 Buzz가 0이면 `insufficientBuzz`로 건너뜀.

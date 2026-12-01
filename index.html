@@ -36,10 +36,12 @@
 <main>
   <section id="pick" class="card">
     <div class="pick-row">
-      <button id="btnLive" class="big">📸 카메라</button>
+      <button id="btnLive" class="big" title="이 앱 화면 안에서 바로 찍기 (앞/뒤 전환)">📸 앱 안 카메라</button>
+      <label class="big file small" title="폰에 깔린 기본 카메라 앱을 열어서 찍기">📱 폰 카메라 앱<input id="fileCamera" type="file" accept="image/*" capture="environment" hidden></label>
       <label class="big file">🖼️ 갤러리<input id="fileGallery" type="file" accept="image/*" hidden></label>
-      <label class="big file small">📷 기본카메라<input id="fileCamera" type="file" accept="image/*" capture="environment" hidden></label>
+      <button id="btnPaste" class="big" type="button" title="복사해 둔 그림·캡처를 재료로 쓰기">📋 붙여넣기</button>
     </div>
+    <div id="pasteZone" class="paste-zone" contenteditable="true" spellcheck="false" aria-label="그림 붙여넣기 칸">여기를 길게 눌러 붙여넣기 · PC는 Ctrl+V · 그림 끌어다 놓기</div>
     <img id="srcPreview" alt="" hidden>
   </section>
 
@@ -48,6 +50,13 @@
     <div class="prompt-row">
       <textarea id="instr" rows="2" placeholder="원하는 변환을 말하거나 적어 주세요 (예: 모네 그림처럼, 웹툰 주인공으로)"></textarea>
       <button id="btnMic" class="icon mic" aria-label="음성 입력">🎤</button>
+    </div>
+    <div class="model-row">
+      <select id="adultMode" aria-label="무검열 모드" title="무검열 모드">
+        <option value="auto">🔞 무검열: 자동 감지</option>
+        <option value="on">🔞 무검열: 항상 켜기</option>
+        <option value="off">🔞 무검열: 끄기</option>
+      </select>
     </div>
     <div class="model-row">
       <select id="model" aria-label="모델"></select>
@@ -70,6 +79,7 @@
       <button id="btnAgain">🔁 이 결과로 더</button>
     </div>
     <div id="resMeta" class="meta"></div>
+    <details id="resPromptBox" hidden><summary>재작성된 프롬프트 보기</summary><pre id="resPrompt" class="meta"></pre></details>
   </section>
 </main>
 
@@ -137,6 +147,7 @@
     <div class="row"><button value="close">닫기</button><button type="button" id="histClear" class="danger">기록 비우기</button></div>
   </form>
 </dialog>
+<div id="dropHint" class="drop-hint" hidden>여기에 그림을 놓으세요</div>
 <div id="toast" class="toast" role="status"></div>
 </body>
 </html>

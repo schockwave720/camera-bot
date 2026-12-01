@@ -1,10 +1,10 @@
 // 카메라 봇 — UI. Keys live in memory after PIN unlock; localStorage holds only AES-GCM ciphertext.
-import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform } from './providers.js';
+import { DEFAULT_MODELS, PROVIDERS, RUNPOD_TEMPLATES, autoPick, listModels, transform, isAdultRequest, mentionsMinor, rewriteAdultPrompt, adultChain, MinorRefusal, FILTER_RE } from './providers.js';
 import { EMBEDDED_VAULT } from './keys.enc.js';
 
 const $ = (id) => document.getElementById(id);
-const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap' };
-const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod'];
+const LS = { vault: 'cb.vault', keys: 'cb.keys', models: 'cb.models', modelsAt: 'cb.modelsAt', usage: 'cb.usage', pick: 'cb.pick', cap: 'cb.cap', adult: 'cb.adult', adultOk: 'cb.adultOk' };
+const KEYP = ['wavespeed', 'xai', 'gemini', 'openrouter', 'nai', 'runpod', 'civitai'];
 const DEFAULT_PIN = '9508';
 const PIN_RE = /^\d{4,}$/;
 const PIN_NEED = 'PIN은 숫자 4자리 이상으로 정해 주세요';
@@ -391,10 +391,19 @@ window.__cbTest = {
   memoryProviders: () => KEYP.filter((p) => !!keys[p]),
   last4: (p) => (keys[p] ? keys[p].slice(-4) : ''),
   lock: () => lockSession(),
+  hasSource: () => !!src,
+  sourceSize: () => (src ? [src.width, src.height] : null),
+  lastRun: () => lastRun,
 };
 
 function bindUI() {
   $('btnLive').onclick = openCam;
+  $('btnPaste').onclick = pasteFromClipboard;
+  document.addEventListener('paste', onPaste);
+  bindDrop();
+  $('adultMode').value = ls(LS.adult, 'auto');
+  $('adultMode').onchange = () => lsSet(LS.adult, $('adultMode').value);
+  $('pasteZone').addEventListener('input', () => { $('pasteZone').textContent = PASTE_HINT; });
   $('fileGallery').onchange = (e) => e.target.files[0] && setSource(e.target.files[0]);
   $('fileCamera').onchange = (e) => e.target.files[0] && setSource(e.target.files[0]);
   $('camClose').onclick = closeCam; $('camShutter').onclick = snap; $('camFlip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; openCam(); };
@@ -479,7 +488,7 @@ async function refreshModels(force) {
 }
 
 // ---------- source image ----------
-async function setSource(blob) {
+async function setSource(blob, opt = {}) {
   try {
     const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
     const s = Math.min(1, 1536 / Math.max(bmp.width, bmp.height));
@@ -488,9 +497,9 @@ async function setSource(blob) {
     const jb = await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
     const dataUrl = await blobToDataUrl(jb);
     src = { blob: jb, mime: 'image/jpeg', dataUrl, b64: dataUrl.split(',')[1], width: w, height: h,
-      resize: async (W, H, type = 'image/png') => { const c2 = new OffscreenCanvas(W, H); const g = c2.getContext('2d'); coverDraw(g, bmp, W, H); const b = await c2.convertToBlob({ type }); const d = await blobToDataUrl(b); return { b64: d.split(',')[1], mime: type }; } };
+      resize: async (W, H, type = 'image/png') => { const c2 = new OffscreenCanvas(W, H); const g = c2.getContext('2d'); coverDraw(g, bmp, W, H); const b = await c2.convertToBlob({ type, quality: 0.92 }); const d = await blobToDataUrl(b); return { b64: d.split(',')[1], mime: type, dataUrl: d }; } };
     $('srcPreview').src = dataUrl; $('srcPreview').hidden = false;
-    updateGo(); setStatus('사진 준비됨. 스타일을 고르거나 말해 주세요.');
+    updateGo(); setStatus((opt.via ? opt.via + ' ' : '') + '그림 준비됨. 스타일을 고르거나 말해 주세요.');
   } catch (e) { setStatus('사진을 읽지 못했어요: ' + e.message, true); }
 }
 function coverDraw(g, bmp, W, H) { const s = Math.max(W / bmp.width, H / bmp.height); const w = bmp.width * s, h = bmp.height * s; g.drawImage(bmp, (W - w) / 2, (H - h) / 2, w, h); }
@@ -498,7 +507,7 @@ function blobToDataUrl(b) { return new Promise((res, rej) => { const r = new Fil
 async function loadShared() {
   try {
     const c = await caches.open('cb-share'); const r = await c.match('shared-image');
-    if (r) { await setSource(await r.blob()); await c.delete('shared-image'); }
+    if (r) { await setSource(await r.blob(), { via: '📤 공유받은' }); await c.delete('shared-image'); }
     if (!window.__pinPending) history.replaceState(null, '', location.pathname);
   } catch { /* ignore */ }
 }
@@ -511,7 +520,7 @@ async function openCam() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
     $('video').srcObject = stream; $('cam').hidden = false;
-  } catch (e) { $('cam').hidden = true; setStatus('카메라 권한이 필요해요. 아래 "📷 기본카메라"를 눌러도 됩니다. (' + e.name + ')', true); }
+  } catch (e) { $('cam').hidden = true; setStatus('카메라 권한이 필요해요. "📱 폰 카메라 앱"을 눌러도 됩니다. (' + e.name + ')', true); }
 }
 function closeStream() { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
 function closeCam() { closeStream(); $('cam').hidden = true; }
@@ -548,36 +557,148 @@ function naiTags() {
   return [NAI_TAGS[n] || 'anime style, illustration', $('instr').value.trim(), 'masterpiece, best quality, very aesthetic'].filter(Boolean).join(', ');
 }
 function updateGo() { $('btnGo').disabled = !src || (style == null && !$('instr').value.trim()); }
+let lastRun = null;
+function wantAdult() {
+  const m = $('adultMode').value;
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  return isAdultRequest($('instr').value);
+}
+function adultConsent() {
+  if (ls(LS.adultOk, false)) return true;
+  const ok = confirm('🔞 무검열(성인) 모드\n• 21세 이상 본인 사용 전용이에요.\n• 모든 인물은 성인이어야 해요. 미성년자로 보이면 자동으로 거절돼요.\n• 실존 인물 사진은 본인이거나 동의한 성인일 때만 쓰세요.\n계속할까요? (한 번만 물어봐요)');
+  if (ok) lsSet(LS.adultOk, true);
+  return ok;
+}
+async function looksBlank(blob) {
+  try {
+    const b = await createImageBitmap(blob); const c = new OffscreenCanvas(32, 32); const g = c.getContext('2d'); g.drawImage(b, 0, 0, 32, 32);
+    const d = g.getImageData(0, 0, 32, 32).data; let sum = 0, sq = 0; const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) { const y = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += y; sq += y * y; }
+    const mean = sum / n; const sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+    return mean < 10 && sd < 6; // all-black = provider safety filter
+  } catch { return false; }
+}
+async function runOne(id, prompt, naiPrompt, strength) {
+  const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+  const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, single: meta.single, naiPrompt, strength });
+  let blob = r.blob;
+  if (!blob && r.url) { try { blob = await (await fetch(r.url, { signal: ctrl.signal })).blob(); } catch (e) { if (ctrl.signal.aborted) throw e; } }
+  if (blob && await looksBlank(blob)) throw new Error('safety filter: 검은 화면(검열됨)');
+  return { ...r, blob, meta };
+}
 async function go() {
   if (ctrl) { ctrl.abort(); return; }
   if (!unlocked || !KEYP.some((p) => keys[p])) { setStatus('먼저 PIN으로 잠금을 풀어 주세요. 키가 없으면 ⚙️ 설정에서 넣어 주세요.', true); return; }
-  const prompt = buildPrompt();
-  let id = $('model').value;
-  if (id === 'auto') id = autoPick($('instr').value, keys);
-  if (!id) { setStatus('사용할 수 있는 키가 없어요. ⚙️ 설정에서 키를 넣어 주세요.', true); return; }
-  const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+  const instr = $('instr').value.trim();
+  const adult = wantAdult();
+  if (adult && mentionsMinor(instr)) { setStatus('❌ 미성년자로 보이는 요청은 성인 변환을 하지 않아요. 모든 인물은 성인이어야 해요.', true); lastRun = { adult, refused: 'minor' }; return; }
+  if (adult && !adultConsent()) { setStatus('무검열 모드를 취소했어요.'); return; }
+  const picked = $('model').value;
   const u = usageToday(); const cap = +ls(LS.cap, 3);
-  if (cap > 0 && u.usd + (+meta.price || 0) > cap) { setStatus(`오늘 비용 한도 $${cap} 도달. 설정에서 한도를 바꿀 수 있어요.`, true); return; }
   ctrl = new AbortController(); const t0 = Date.now();
-  $('btnGo').textContent = '⏹ 취소'; setStatus(`⏳ ${meta.label || id} 로 변환 중…`);
-  const tick = setInterval(() => setStatus(`⏳ ${meta.label || id} 로 변환 중… ${Math.round((Date.now() - t0) / 1000)}초`), 1000);
+  $('btnGo').textContent = '⏹ 취소';
+  const secs = () => Math.round((Date.now() - t0) / 1000);
+  let label = ''; const tick = setInterval(() => setStatus(`⏳ ${label} ${secs()}초`), 1000);
+  const tried = [];
   try {
-    const r = await transform(id, prompt, src, keys, { signal: ctrl.signal, single: meta.single, naiPrompt: naiTags() });
-    let blob = r.blob;
-    if (!blob && r.url) { try { blob = await (await fetch(r.url)).blob(); } catch { /* keep URL only */ } }
+    let prompt = buildPrompt(), nai = naiTags(), chain, rw = null, strength;
+    if (adult) {
+      label = '🔞 프롬프트 재작성 중 (그림 분석 → 무검열 LLM)…'; setStatus('⏳ ' + label);
+      rw = await rewriteAdultPrompt(src, instr, keys, { signal: ctrl.signal, stylePreset: style != null ? STYLES[style][0] : '', wantAnime: /애니|만화|웹툰|일러|지브리|anime|manga|hentai|2d/i.test(instr + ' ' + (style != null ? STYLES[style][0] : '')) });
+      prompt = rw.prompt; nai = rw.tags || rw.prompt; strength = rw.style === 'anime' ? 0.72 : 0.75;
+      chain = adultChain(rw.style, keys);
+      if (picked !== 'auto') chain = [picked, ...chain.filter((x) => x !== picked)];
+    } else {
+      const id = picked === 'auto' ? autoPick(instr, keys) : picked;
+      chain = id ? [id] : [];
+    }
+    if (!chain.length) throw new Error('사용할 수 있는 키가 없어요. ⚙️ 설정에서 키를 넣어 주세요.');
+    let r = null, lastErr = null;
+    for (const id of chain) {
+      const meta = [...DEFAULT_MODELS, ...models].find((m) => m.id === id) || {};
+      if (cap > 0 && u.usd + (+meta.price || 0) > cap) { lastErr = new Error(`오늘 비용 한도 $${cap} 도달. 설정에서 한도를 바꿀 수 있어요.`); break; }
+      label = `${adult ? '🔞 ' : ''}${meta.label || id} 로 변환 중…`; setStatus('⏳ ' + label);
+      try { r = await runOne(id, prompt, nai, strength); break; }
+      catch (e) {
+        if (ctrl.signal.aborted) throw e;
+        tried.push(`${meta.label || id}: ${FILTER_RE.test(e.message) ? '검열/거절' : '오류'}`); lastErr = e;
+        if (!adult) break; // normal mode: report error, keep old behaviour
+      }
+    }
+    if (!r) throw lastErr || new Error('변환 실패');
     if (result?.objectUrl) URL.revokeObjectURL(result.objectUrl);
-    result = { blob, url: r.url, objectUrl: blob ? URL.createObjectURL(blob) : r.url, model: id, prompt };
-    showResult(); addUsage(+meta.price || 0);
-    setStatus(`✅ 완료 (${Math.round((Date.now() - t0) / 1000)}초)`);
-    if (blob) dbAdd({ ts: Date.now(), model: id, instr: $('instr').value.trim(), style: style != null ? STYLES[style][0] : '', before: await thumb(src.blob), after: blob });
+    result = { blob: r.blob, url: r.url, objectUrl: r.blob ? URL.createObjectURL(r.blob) : r.url, model: r.model, prompt, adult, llm: rw?.llm, vision: rw?.vision, tags: rw?.tags, tried };
+    lastRun = { adult, model: r.model, llm: rw?.llm || null, llmSkipped: rw?.skipped || [], vision: rw?.vision || null, style: rw?.style || null, promptLen: prompt.length, prompt: adult ? prompt : null, tags: rw?.tags || null, tried, secs: secs() };
+    showResult(); addUsage(+r.meta.price || 0);
+    setStatus(`✅ 완료 (${secs()}초)${tried.length ? ' · 예비 모델로 전환: ' + tried.join(', ') : ''}`);
+    if (r.blob) dbAdd({ ts: Date.now(), model: r.model, instr, style: style != null ? STYLES[style][0] : '', before: await thumb(src.blob), after: r.blob });
   } catch (e) {
-    setStatus('❌ ' + e.message + (/HTTP 4(01|03)/.test(e.message) ? '\n→ 키를 확인해 주세요.' : /HTTP 4(00|22)|moderat|safety|blocked/i.test(e.message) ? '\n→ 다른 모델을 골라 다시 시도해 보세요.' : ''), true);
+    lastRun = { adult, error: e.message, refused: e instanceof MinorRefusal ? 'minor' : null, tried };
+    const m = e.message || String(e);
+    setStatus('❌ ' + m + (tried.length ? '\n시도: ' + tried.join(' → ') : '') + (/HTTP 4(01|03)/.test(m) ? '\n→ 키를 확인해 주세요.' : !adult && FILTER_RE.test(m) ? '\n→ 🔞 무검열 모드를 켜고 다시 해 보세요.' : /HTTP 4(00|22)/.test(m) ? '\n→ 다른 모델을 골라 다시 시도해 보세요.' : ''), true);
   } finally { clearInterval(tick); ctrl = null; $('btnGo').textContent = '✨ 변환하기'; }
+}
+
+// ---------- paste / drop (FastStone 식: 복사한 그림을 바로 재료로) ----------
+const PASTE_HINT = '여기를 길게 눌러 붙여넣기 · PC는 Ctrl+V · 그림 끌어다 놓기';
+function imageFromItems(items) {
+  for (const it of items || []) if (it.kind === 'file' && /^image\//.test(it.type)) { const f = it.getAsFile(); if (f) return f; }
+  return null;
+}
+async function imageFromHtmlOrUrl(text) {
+  const m = /<img[^>]+src=["']([^"']+)["']/i.exec(text || '') || /^(https?:\/\/\S+|data:image\/[^\s]+)$/i.exec((text || '').trim());
+  if (!m) return null;
+  try { const r = await fetch(m[1]); const b = await r.blob(); return /^image\//.test(b.type) ? b : null; } catch { return null; }
+}
+async function onPaste(e) {
+  const cd = e.clipboardData; if (!cd) return;
+  const f = imageFromItems(cd.items) || [...(cd.files || [])].find((x) => /^image\//.test(x.type));
+  if (f) { e.preventDefault(); await setSource(f, { via: '📋 붙여넣은' }); toast('📋 붙여넣은 그림을 재료로 쓸게요'); return; }
+  const inText = e.target && (e.target.id === 'instr' || e.target.tagName === 'INPUT');
+  if (inText) return; // normal text paste into the instruction box
+  const html = cd.getData('text/html') || cd.getData('text/plain');
+  const b = await imageFromHtmlOrUrl(html);
+  if (b) { e.preventDefault(); await setSource(b, { via: '📋 붙여넣은' }); toast('📋 붙여넣은 그림을 재료로 쓸게요'); }
+  else if (e.target?.id === 'pasteZone') { e.preventDefault(); toast('클립보드에 그림이 없어요. 그림을 복사한 뒤 다시 붙여넣어 주세요'); }
+}
+async function pasteFromClipboard() {
+  if (navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const t = it.types.find((x) => /^image\//.test(x));
+        if (t) { await setSource(await it.getType(t), { via: '📋 붙여넣은' }); toast('📋 붙여넣은 그림을 재료로 쓸게요'); return; }
+      }
+      for (const it of items) if (it.types.includes('text/html')) { const b = await imageFromHtmlOrUrl(await (await it.getType('text/html')).text()); if (b) { await setSource(b, { via: '📋 붙여넣은' }); return; } }
+      toast('클립보드에 그림이 없어요. 캡처나 그림을 먼저 복사해 주세요');
+      return;
+    } catch (e) { /* permission denied / unsupported → hint */ }
+  }
+  $('pasteZone').focus();
+  toast('아래 점선 칸을 길게 눌러 "붙여넣기"를 누르세요 (PC는 Ctrl+V)');
+}
+function bindDrop() {
+  let depth = 0;
+  const hint = $('dropHint');
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; hint.hidden = false; });
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) hint.hidden = true; });
+  window.addEventListener('drop', async (e) => {
+    depth = 0; hint.hidden = true;
+    const f = [...(e.dataTransfer?.files || [])].find((x) => /^image\//.test(x.type));
+    if (f) { e.preventDefault(); await setSource(f, { via: '🖱️ 끌어다 놓은' }); return; }
+    const b = await imageFromHtmlOrUrl(e.dataTransfer?.getData('text/html') || e.dataTransfer?.getData('text/uri-list'));
+    if (b) { e.preventDefault(); await setSource(b, { via: '🖱️ 끌어다 놓은' }); }
+  });
 }
 function showResult() {
   $('imgBefore').src = src.dataUrl; $('imgAfter').src = result.objectUrl;
   $('slider').value = 0; $('beforeWrap').style.clipPath = 'inset(0 100% 0 0)';
-  $('result').hidden = false; $('resMeta').textContent = '모델: ' + result.model + ' · 슬라이더로 전/후 비교';
+  $('result').hidden = false;
+  $('resMeta').textContent = (result.adult ? '🔞 무검열 · ' : '') + '그림 모델: ' + result.model + (result.llm ? ' · 프롬프트: ' + result.llm : '') + (result.tried?.length ? ' · 예비 전환: ' + result.tried.join(', ') : '') + ' · 슬라이더로 전/후 비교';
+  $('resPromptBox').hidden = !result.adult; $('resPrompt').textContent = result.adult ? result.prompt + (result.tags ? '\n\n[NAI 태그] ' + result.tags : '') : '';
   $('result').scrollIntoView({ behavior: 'smooth' });
 }
 function fileOf() { const ext = (result.blob?.type || 'image/jpeg').split('/')[1].replace('jpeg', 'jpg'); return new File([result.blob], `camera-bot-${Date.now()}.${ext}`, { type: result.blob.type }); }

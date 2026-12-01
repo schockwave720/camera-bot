@@ -7,7 +7,7 @@ main{max-width:720px;margin:0 auto;padding:0 12px 40px}
 button,.file{font:inherit;color:var(--fg);background:#2a2f3b;border:0;border-radius:12px;padding:10px 12px;cursor:pointer}
 button:disabled{opacity:.45}.icon{padding:8px 10px;background:#262a35}
 .chip{font-size:13px;color:var(--mut);background:#262a35;border-radius:20px;padding:4px 10px}
-.pick-row{display:flex;gap:8px}.big{flex:1;font-size:17px;padding:16px 8px;text-align:center}.big.small{flex:.8;font-size:14px}
+.pick-row{display:flex;flex-wrap:wrap;gap:8px}.big{flex:1 1 40%;font-size:16px;padding:14px 8px;text-align:center}.big.small{flex:1 1 40%;font-size:16px}
 #srcPreview{width:100%;max-height:46vh;object-fit:contain;border-radius:12px;margin-top:10px;background:#000}
 .styles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .styles button{padding:7px 11px;font-size:14px;border-radius:20px}.styles button.on{background:var(--acc);color:#111}
@@ -53,3 +53,10 @@ dialog h2{margin-top:0}.hint{font-size:13px;color:var(--mut)}
 #btnOpenChrome{display:inline-block;text-decoration:none;text-align:center;background:var(--acc);color:#111;font-weight:700;border-radius:12px;padding:10px 12px}
 #btnOpenChrome[hidden],#btnCopyPage[hidden],#linkBox[hidden],#btnShareLink[hidden],#btnLock[hidden],#btnChangePin[hidden],#pinCancel[hidden]{display:none}
 .hint.warn{color:#ffb084;margin:8px 0}
+
+.paste-zone{margin-top:8px;padding:10px;border:1px dashed #556;border-radius:10px;color:#9aa;font-size:13px;text-align:center;min-height:20px;outline:none;-webkit-user-select:text;user-select:text}
+.paste-zone:focus{border-color:#8af;color:#cde}
+.drop-hint{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(20,30,60,.75);color:#fff;font-size:22px;border:4px dashed #8af;pointer-events:none}
+.drop-hint[hidden]{display:none}
+#resPrompt{white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto}
+#adultMode{flex:1}
